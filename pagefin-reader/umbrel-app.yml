@@ -1,0 +1,17 @@
+manifestVersion: 1.1
+id: pagefin-reader
+category: media
+name: Pagefin
+version: "0.1.0"
+tagline: Your Jellyfin books, with a bookmark of your own
+description: >-
+  Browse and read your Jellyfin ebooks. Invite other readers and give each person their own reading shelf, status, and saved place.
+developer: Pagefin contributors
+dependencies: []
+port: 8765
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+releaseNotes: First release with EPUB and PDF reading, personal shelves, and invite-only reader accounts.
+storage:
+  dataRoot: data

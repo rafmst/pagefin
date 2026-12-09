@@ -5,9 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/copy-reader-assets.mjs && vite --host 127.0.0.1",
-    "build": "node scripts/copy-reader-assets.mjs && tsc --noEmit && vite build"
+    "build": "node scripts/copy-reader-assets.mjs && tsc --noEmit && vite build && node scripts/build-worker.mjs",
+    "preview": "vite preview"
   },
   "dependencies": {
+    "epubjs": "0.3.93",
+    "lucide-react": "0.468.0",
+    "pdfjs-dist": "^6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.1",
     "@fontsource-variable/crimson-pro": "^5.3.1",
     "@fontsource-variable/inter": "^5.3.1",
@@ -17,13 +23,7 @@
     "@fontsource-variable/merriweather": "^5.3.1",
     "@fontsource-variable/newsreader": "^5.3.1",
     "@fontsource-variable/source-serif-4": "^5.3.2",
-    "@fontsource/ibm-plex-mono": "^5.3.2",
-    "epubjs": "0.3.93",
-    "lucide-react": "0.468.0",
-    "pdfjs-dist": "^6.5.438",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "react-markdown": "^10.1.0"
+    "@fontsource/ibm-plex-mono": "^5.3.2"
   },
   "devDependencies": {
     "@types/react": "19.3.0",

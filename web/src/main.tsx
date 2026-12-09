@@ -1,34 +1,399 @@
-import { useEffect, useState } from 'react'
-import { createRoot } from 'react-dom/client'
-import { Entry, Brand } from './Entry'
-import { Library } from './Library'
-import { api, message } from './api'
-import type { AppState, Profile } from './api'
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
+import { ArrowLeft, BookCheck, BookOpen, Check, Download, LayoutGrid, List, RefreshCw, RotateCcw, Rows2, Rows3, Rows4, Search, SlidersHorizontal } from 'lucide-react'
+import {
+  bookDownload, coverURL, formatOf, getBookDetails, listBooks, loadSession, message, saveSession, setPlayed, signIn,
+  type Book, type BookDetails, type Session,
+} from './api'
+import Dropdown, { type DropdownOption } from './Dropdown'
+import OverviewText from './OverviewText'
+import '@fontsource-variable/inter'
+import '@fontsource-variable/crimson-pro'
+import '@fontsource/ibm-plex-mono/400.css'
+import '@fontsource/ibm-plex-mono/600.css'
 import './styles.css'
 
-function App() {
-  const [state, setState] = useState<AppState>()
-  const [error, setError] = useState('')
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    const controller = new AbortController()
-    setError('')
-    api<AppState>('/state', 'GET', undefined, controller.signal).then(setState).catch(issue => {
-      if (!controller.signal.aborted) setError(message(issue))
-    })
-    return () => controller.abort()
-  }, [attempt])
-  const onUser = (user: Profile) => setState({ configured: true, user })
-  if (!state) return <main className="startup"><Brand />{error ? <><p role="alert">{error}</p><button className="button primary" onClick={() => setAttempt(value => value + 1)}>Try again</button></> : <p role="status">Opening Pagefin…</p>}</main>
-  if (!state.user) return <Entry configured={state.configured} onEnter={onUser} />
-  return <Library user={state.user} onUser={onUser} onLogout={async () => {
-    await api('/logout', 'POST')
-    setState({ configured: true })
-  }} />
+const Reader = lazy(() => import('./Reader'))
+const logo = import.meta.env.BASE_URL + 'pagefin.svg'
+
+function Brand() {
+  return <div className="brand"><img src={logo} alt="" width="26" height="26" /> Pagefin</div>
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+function SignIn({ onConnect }: { onConnect: (session: Session) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
 
-if (window.isSecureContext && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Pagefin offline support could not start.', error))
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    setError('')
+    setBusy(true)
+    try {
+      onConnect(await signIn(String(data.get('server')), String(data.get('username')),
+        String(data.get('password')), AbortSignal.timeout(20_000)))
+    } catch (failure) {
+      setError(message(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="shell">
+      <header className="topbar"><Brand /></header>
+      <main className="signin-layout">
+        <section className="signin">
+          <h1>Connect to Jellyfin</h1>
+          <p>Sign in to browse and read the books on your server.</p>
+          <form onSubmit={submit}>
+            <label>Server URL<input name="server" type="url" placeholder="https://jellyfin.example.com" required /></label>
+            <label>Username<input name="username" autoComplete="username" required /></label>
+            <label>Password<input name="password" type="password" autoComplete="current-password" /></label>
+            {error && <p className="notice error" role="alert">{error}</p>}
+            <button className="primary" disabled={busy}>{busy ? 'Connecting…' : 'Connect'}</button>
+          </form>
+        </section>
+      </main>
+    </div>
+  )
+}
+
+function Cover({ session, book }: { session: Session; book: Book }) {
+  const [failed, setFailed] = useState(false)
+  const image = book.ImageTags?.Primary ? coverURL(session, book) : undefined
+
+  return <div className="cover">
+    <div className="cover-placeholder" aria-hidden="true">
+      <BookOpen size={29} strokeWidth={1.35} />
+      <span>{book.Name}</span>
+    </div>
+    {image && !failed && <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />}
+  </div>
+}
+
+function bookIdFromURL() {
+  const match = /^#book\/([a-f0-9-]+)$/i.exec(location.hash)
+  return match?.[1]
+}
+
+function BookOverview({ book }: { book: BookDetails }) {
+  const publication = book.PremiereDate ? new Date(book.PremiereDate) : null
+  const published = publication && Number.isFinite(publication.getTime())
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(publication)
+    : book.ProductionYear
+  const isbn = Object.entries(book.ProviderIds ?? {}).find(([name]) => name.toLowerCase() === 'isbn')?.[1]
+  const metadata = [
+    ['Original title', book.OriginalTitle !== book.Name && book.OriginalTitle],
+    ['Published', published],
+    ['Publisher', book.Studios?.map(studio => studio.Name).join(', ')],
+    ['Genres', book.Genres?.join(', ')],
+    ['Tags', book.Tags?.join(', ')],
+    ['Community rating', book.CommunityRating],
+    ['Content rating', book.OfficialRating],
+    ['ISBN', isbn],
+  ].filter(([, value]) => value !== null && value !== undefined && value !== false && value !== '')
+  return <>
+    {book.Taglines?.filter(Boolean).map((tagline, index) => <p className="book-tagline" key={index}>{tagline}</p>)}
+    {book.Overview?.trim() && <section className="book-overview">
+      <h2>Overview</h2>
+      <OverviewText value={book.Overview.trim()} />
+    </section>}
+    {metadata.length > 0 && <table className="book-metadata" aria-label="Book metadata">
+      <tbody>
+        {metadata.map(([label, value]) => <tr key={String(label)}><th scope="row">{label}</th><td>{value}</td></tr>)}
+      </tbody>
+    </table>}
+  </>
+}
+
+const defaultFilters = { status: '', author: '', genre: '' }
+type BookFilters = typeof defaultFilters
+
+const tableDensities = {
+  spacious: { label: 'Spacious rows', icon: Rows2 },
+  normal: { label: 'Normal rows', icon: Rows3 },
+  compact: { label: 'Compact rows', icon: Rows4 },
+}
+type TableDensity = keyof typeof tableDensities
+const densityOptions = Object.keys(tableDensities) as TableDensity[]
+const statusOptions: DropdownOption[] = [
+  { value: '', label: 'All statuses' },
+  { value: 'unread', label: 'Unread' },
+  { value: 'read', label: 'Read' },
+]
+const tableDensityKey = 'pagefin-table-density-v1'
+
+function loadTableDensity(): TableDensity {
+  try {
+    const saved = localStorage.getItem(tableDensityKey)
+    if (saved && Object.hasOwn(tableDensities, saved)) return saved as TableDensity
+  } catch {
+    // The default still works when browser storage is unavailable.
+  }
+  return 'normal'
+}
+
+function Library({ session }: { session: Session }) {
+  const [books, setBooks] = useState<Book[]>([])
+  const [reader, setReader] = useState<Book>()
+  const [detailId, setDetailId] = useState(bookIdFromURL)
+  const [detail, setDetail] = useState<{ id: string; book?: BookDetails; error?: string }>()
+  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState(defaultFilters)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [view, setView] = useState<'table' | 'grid'>('table')
+  const [density, setDensity] = useState(loadTableDensity)
+  const [revision, setRevision] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [active, setActive] = useState<string>()
+  const [lifetime] = useState(() => new AbortController())
+
+  useEffect(() => () => lifetime.abort(), [lifetime])
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true)
+    setLoadError('')
+    void listBooks(session, controller.signal).then(result => {
+      if (!controller.signal.aborted) setBooks(result)
+    }).catch(error => {
+      if (!controller.signal.aborted) setLoadError(message(error))
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false)
+    })
+    return () => controller.abort()
+  }, [session, revision])
+
+  useEffect(() => {
+    function route() {
+      setDetailId(bookIdFromURL())
+      setReader(undefined)
+      setActionError('')
+    }
+    window.addEventListener('hashchange', route)
+    return () => window.removeEventListener('hashchange', route)
+  }, [])
+
+  useEffect(() => {
+    if (!detailId) return
+    const controller = new AbortController()
+    window.scrollTo(0, 0)
+    setDetail(undefined)
+    void getBookDetails(session, detailId, controller.signal).then(book => {
+      if (!controller.signal.aborted) setDetail({ id: detailId, book })
+    }).catch(error => {
+      if (!controller.signal.aborted) setDetail({ id: detailId, error: message(error) })
+    })
+    return () => controller.abort()
+  }, [session, detailId])
+
+  function changeDensity(value: TableDensity) {
+    setDensity(value)
+    try { localStorage.setItem(tableDensityKey, value) }
+    catch { /* Keep the selected density for this session. */ }
+  }
+
+  async function act(book: Book, action: 'download' | 'played') {
+    setActionError('')
+    setActive(book.Id + action)
+    try {
+      if (action === 'played') {
+        const played = await setPlayed(session, book, !book.UserData?.Played, lifetime.signal)
+        setBooks(current => current.map(item => item.Id === book.Id
+          ? { ...item, UserData: { ...item.UserData, Played: played } }
+          : item))
+        setDetail(current => current?.book?.Id === book.Id
+          ? { ...current, book: { ...current.book, UserData: { ...current.book.UserData, Played: played } } }
+          : current)
+      } else {
+        const response = await bookDownload(session, book, lifetime.signal)
+        const blob = await response.blob()
+        if (lifetime.signal.aborted) return
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        const format = formatOf(book)
+        const originalName = book.Path?.split(/[\\/]/).pop() || book.MediaSources?.[0]?.Path?.split(/[\\/]/).pop()
+        link.href = url
+        link.download = (originalName || book.Name + (format ? '.' + format : '')).replace(/[\\/\r\n]/g, '-')
+        document.body.append(link)
+        link.click()
+        link.remove()
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      }
+    } catch (failure) {
+      if (!lifetime.signal.aborted) setActionError(`${book.Name}: ${message(failure)}`)
+    } finally {
+      if (!lifetime.signal.aborted) setActive(undefined)
+    }
+  }
+
+  if (reader) return <Suspense fallback={<p className="notice" role="status">Loading reader…</p>}>
+    <Reader session={session} book={reader} onClose={() => setReader(undefined)} />
+  </Suspense>
+
+  function bookActions(book: Book, expanded = false, pending = false) {
+    const format = formatOf(book)
+    const readable = format === 'epub' || format === 'pdf'
+    const played = book.UserData?.Played === true
+    const downloadLabel = active === book.Id + 'download' ? 'Downloading…' : 'Download'
+    const playedLabel = active === book.Id + 'played' ? 'Updating…' : played ? 'Mark as unread' : 'Mark as read'
+    const PlayedIcon = played ? RotateCcw : BookCheck
+    return <div className={expanded ? "book-actions expanded" : "book-actions"}>
+      {readable && <button className="primary" onClick={() => setReader(book)} aria-label={`Read ${book.Name}`} title="Read">
+        <BookOpen size={16} aria-hidden="true" /><span>Read</span>
+      </button>}
+      <button disabled={!!active} onClick={() => void act(book, 'download')} aria-label={`${downloadLabel} ${book.Name}`} title={downloadLabel}>
+        <Download size={16} aria-hidden="true" /><span>{downloadLabel}</span>
+      </button>
+      <button className="played" disabled={pending || loading || !!active} onClick={() => void act(book, 'played')} aria-label={`${playedLabel} · ${book.Name}`} title={playedLabel}>
+        <PlayedIcon size={16} aria-hidden="true" />
+        <span>{playedLabel}</span>
+      </button>
+    </div>
+  }
+
+  if (detailId) {
+    const result = detail?.id === detailId ? detail : undefined
+    const listed = books.find(book => book.Id === detailId)
+    const book = result?.book ? { ...listed, ...result.book, Path: result.book.Path || listed?.Path } : listed
+    const author = book ? authors(book).join(', ') : ''
+
+    return <div className="shell">
+      <header className="topbar"><Brand /></header>
+      <main className="library detail-page">
+        <a className="library-back" href="#library"><ArrowLeft size={15} /> Library</a>
+        {!result && <p className="notice" role="status">Loading book details…</p>}
+        {result?.error && <p className="notice error" role="alert">{result.error}</p>}
+        {actionError && <p className="notice error" role="alert">{actionError}</p>}
+        {book && <article className="book-detail">
+          <div className="detail-jacket"><Cover key={book.Id} session={session} book={book} /></div>
+          <div className="detail-copy">
+            <h1>{book.Name}</h1>
+            {author && <p className="detail-author">{author}</p>}
+            {book.UserData?.Played && <span className="read-label"><Check size={14} /> Read</span>}
+            {bookActions(book, true, !result)}
+            {result?.book && <BookOverview book={result.book} />}
+          </div>
+        </article>}
+      </main>
+    </div>
+  }
+
+  const filter = search.trim().toLocaleLowerCase()
+  const filtering = Boolean(filter || Object.values(filters).some(Boolean))
+  const filterOptions = [
+    { key: 'author', label: 'Author', options: books.flatMap(authors) },
+    { key: 'genre', label: 'Genre', options: books.flatMap(book => book.Genres ?? []) },
+  ] as const
+  function updateFilter(key: keyof BookFilters, value: string) {
+    setFilters(current => ({ ...current, [key]: value }))
+  }
+  const visible = books
+    .filter(book => {
+      const played = book.UserData?.Played === true
+      return [book.Name, ...authors(book)].some(value => value.toLocaleLowerCase().includes(filter))
+        && (!filters.status || played === (filters.status === 'read'))
+        && (!filters.author || authors(book).includes(filters.author))
+        && (!filters.genre || book.Genres?.includes(filters.genre))
+    })
+    .sort((a, b) => Number(a.UserData?.Played === true) - Number(b.UserData?.Played === true))
+
+  const entries = visible.map(book => {
+    const played = book.UserData?.Played === true
+    const author = authors(book).join(', ')
+    const cover = <Cover session={session} book={book} />
+    const readBadge = played && <span className="read-badge"><Check size={13} aria-hidden="true" /> Read</span>
+    const info = <div className="book-info">
+      <h2>{book.Name}</h2>
+      {author && <p>{author}</p>}
+      {view === 'grid' && readBadge}
+    </div>
+    const href = `#book/${encodeURIComponent(book.Id)}`
+    return view === 'table'
+      ? <tr role="row" key={book.Id}>
+          <td role="cell"><a className="table-book book-link" href={href}>{cover}{info}</a></td>
+          <td role="cell" className="table-status">{readBadge}</td>
+          <td role="cell" className="table-actions">{bookActions(book)}</td>
+        </tr>
+      : <li className="book" key={book.Id}><a className="book-link" href={href}>{cover}{info}</a>{bookActions(book)}</li>
+  })
+
+  return (
+    <div className="shell">
+      <header className="topbar"><Brand /></header>
+      <main className="library" id="library">
+        <section className="library-heading">
+          <div>
+            <h1>Library</h1>
+            <p><span className="library-count">{filtering ? `${visible.length} of ${books.length}` : books.length}</span> {books.length === 1 ? 'book' : 'books'} <span aria-hidden="true">·</span> {new URL(session.server).host}</p>
+          </div>
+          <div className="library-controls">
+            {view === 'table' && <div className="view-switch" role="group" aria-label="Row size">
+              {densityOptions.map(value => {
+                const { label, icon: Icon } = tableDensities[value]
+                return <button key={value} aria-label={label} title={label} aria-pressed={density === value} onClick={() => changeDensity(value)}>
+                  <Icon size={17} aria-hidden="true" />
+                </button>
+              })}
+            </div>}
+            <nav className="view-switch" aria-label="Library view">
+              <button aria-label="Table view" title="Table view" aria-pressed={view === 'table'} onClick={() => setView('table')}><List size={17} /></button>
+              <button aria-label="Cover grid" title="Cover grid" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><LayoutGrid size={17} /></button>
+            </nav>
+            <button aria-label="Refresh library" title="Refresh library" disabled={loading || !!active} onClick={() => setRevision(value => value + 1)}><RefreshCw size={16} /></button>
+          </div>
+        </section>
+        <div className="library-toolbar">
+          <label className="search"><Search size={17} /><input type="search" aria-label="Search books" placeholder="Search books" value={search} onChange={event => setSearch(event.target.value)} /></label>
+          {books.length > 0 && <button className="filter-toggle" aria-expanded={filtersOpen} aria-controls="library-filters" onClick={() => setFiltersOpen(value => !value)}>
+            <SlidersHorizontal size={16} /> Filters{Object.values(filters).some(Boolean) && ` (${Object.values(filters).filter(Boolean).length})`}
+          </button>}
+          {books.length > 0 && <div id="library-filters" className={filtersOpen ? 'library-filters open' : 'library-filters'} aria-label="Book filters" role="group">
+            <Dropdown label="Read status" value={filters.status} options={statusOptions} onChange={value => updateFilter('status', value)} />
+            {filterOptions.map(({ key, label, options }) => {
+              const values = [...new Set(options.filter(Boolean))].sort((a, b) => a.localeCompare(b))
+              return <Dropdown key={key} label={label} value={filters[key]} disabled={!values.length}
+                options={[
+                  { value: '', label: `All ${label.toLowerCase()}s` },
+                  ...values.map(value => ({ value, label: value })),
+                ]}
+                onChange={value => updateFilter(key, value)} />
+            })}
+            {filtering && <button onClick={() => { setFilters(defaultFilters); setSearch('') }}>Clear filters</button>}
+          </div>}
+        </div>
+        {loadError && <p className="notice error" role="alert">{loadError}</p>}
+        {actionError && <p className="notice error" role="alert">{actionError}</p>}
+        {loading && <p className="notice" role="status">Loading books…</p>}
+        {!loading && !loadError && !visible.length && <p className="notice">{filtering ? 'No books match your filters.' : 'Jellyfin returned no books for this account.'}</p>}
+        {entries.length > 0 && (view === 'table'
+          ? <table className="book-table" data-density={density} role="table" aria-label="Books">
+              <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Book</th><th role="columnheader" className="table-status" scope="col">Status</th><th role="columnheader" className="table-actions" scope="col">Actions</th></tr></thead>
+              <tbody role="rowgroup">{entries}</tbody>
+            </table>
+          : <ul className="books">{entries}</ul>)}
+      </main>
+    </div>
+  )
+}
+
+function authors(book: Book) {
+  return book.People?.filter(person => ['Author', 'Writer'].includes(person.Type)).map(person => person.Name) ?? []
+}
+
+function App() {
+  const [session, setSession] = useState(loadSession)
+  function connect(value: Session) {
+    saveSession(value)
+    setSession(value)
+  }
+  return session ? <Library session={session} /> : <SignIn onConnect={connect} />
+}
+
+import { createRoot } from 'react-dom/client'
+
+createRoot(document.getElementById('root')!).render(<App />)
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(console.error)
 }

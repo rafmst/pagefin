@@ -1,17 +1,17 @@
 {
-  "id": "/",
+  "id": "./",
   "name": "Pagefin",
   "short_name": "Pagefin",
-  "description": "Read, rate, and discover books with your Jellyfin library.",
-  "start_url": "/",
-  "scope": "/",
+  "description": "Browse and read books from Jellyfin.",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#f7f6f0",
-  "theme_color": "#172922",
+  "background_color": "#f6f6f6",
+  "theme_color": "#111111",
   "categories": ["books", "entertainment"],
   "icons": [
-    { "src": "/icons/pagefin-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/icons/pagefin-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/icons/pagefin-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "./icons/pagefin-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/pagefin-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/pagefin-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

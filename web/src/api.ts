@@ -24,6 +24,8 @@ export type ReadingStatus = 'unread' | 'reading' | 'read'
 export type Progress = {
   status: ReadingStatus
   percent: number
+  pagesRead?: number
+  totalPages?: number
   position?: string
   rating?: number
   updated?: string

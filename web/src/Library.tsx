@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowDownToLine, ArrowRight, BookOpen, Bookmark, Check, ChevronDown, CircleAlert, Copy, Globe2, LibraryBig, LogOut, RefreshCw, Search, Settings, Star, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, BookOpen, Bookmark, Check, ChevronDown, CircleAlert, Copy, Globe2, LibraryBig, LogOut, RefreshCw, Settings, Star, X } from 'lucide-react'
 import { api, bookURL, initialProgress, message } from './api'
 import type { Book, Profile, Progress, ReadingStatus } from './api'
 import { Brand, ServerFields } from './Entry'
 import { BookOverview } from './BookOverview'
-import { BookSearch, onlineSearchURL, readOnlineSearch } from './BookSearch'
+import { BookDetailPage, BookSearch, OnlineBookPage, OnlineSeriesPage, onlineSearchURL, readBookRoute } from './BookSearch'
+import { LibrarySearch, localBookURL } from './LibrarySearch'
 
 const Reader = lazy(() => import('./Reader'))
 type Shelf = 'all' | 'reading' | 'read'
@@ -38,17 +39,71 @@ function ProgressBar({ progress }: { progress: Progress }) {
   return <div className="progress" title={`${progress.percent}%`}><span style={{ width: progress.percent + '%' }} /></div>
 }
 
-function BookDetails({ book, progress, onClose, onRead, onSave, onRate, onSearch }: {
-  book: Book; progress: Progress; onClose: () => void; onRead: () => void; onSave: (value: Progress) => Promise<void>; onRate: (rating: number) => Promise<void>; onSearch: () => void
+function UpdateProgress({ book, progress, onClose, onSave }: {
+  book: Book; progress: Progress; onClose: () => void; onSave: (value: Progress) => Promise<void>
 }) {
-  const [manual, setManual] = useState(progress.percent)
+  const [working, setWorking] = useState(false)
+  const [error, setError] = useState('')
+  const [mode, setMode] = useState<'pages' | 'percentage'>(progress.totalPages ? 'pages' : 'percentage')
+  const [totalPages, setTotalPages] = useState(progress.totalPages?.toString() ?? '')
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (working) return
+    const fields = new FormData(event.currentTarget)
+    const total = mode === 'pages' ? Number(totalPages) : undefined
+    const pagesRead = total ? Number(fields.get('pagesRead')) : undefined
+    const percent = total && pagesRead !== undefined
+      ? pagesRead === total ? 100 : Math.min(99, Math.round(pagesRead / total * 100))
+      : Number(fields.get('percent'))
+    setWorking(true)
+    setError('')
+    try {
+      await onSave({ ...progress, status: percent === 100 ? 'read' : 'reading', percent, pagesRead, totalPages: total })
+      onClose()
+    } catch (issue) {
+      setError(message(issue))
+      setWorking(false)
+    }
+  }
+  return <Modal title="Update progress" className="progress-modal" onClose={() => { if (!working) onClose() }}>
+    <h2>Update progress</h2>
+    <p className="muted">{book.title}</p>
+    <form className="progress-editor" onSubmit={submit}>
+      <fieldset disabled={working}>
+        <legend>Track progress by</legend>
+        <label><input type="radio" name="progressMode" checked={mode === 'pages'} onChange={() => setMode('pages')} /> Pages</label>
+        <label><input type="radio" name="progressMode" checked={mode === 'percentage'} onChange={() => setMode('percentage')} /> Percentage</label>
+      </fieldset>
+      <div className="manual-progress">
+        {mode === 'pages' ? <>
+          <label>Pages read <input type="number" name="pagesRead" min={0} max={Number(totalPages) || undefined} defaultValue={progress.totalPages ? progress.pagesRead ?? 0 : ''} required disabled={working} /></label>
+          <label>Total pages <input type="number" min={1} max={2147483647} value={totalPages} onChange={event => setTotalPages(event.currentTarget.value)} required disabled={working} /></label>
+        </> : <label>Percent read <input type="number" name="percent" min={0} max={100} defaultValue={progress.percent} required disabled={working} /></label>}
+      </div>
+      <button className="button secondary" disabled={working}>{working ? 'Saving…' : 'Save progress'}</button>
+    </form>
+    {error && <p className="error" role="alert">{error}</p>}
+  </Modal>
+}
+
+function LocalBookPage({ book, progress, onRead, onSave, onRate, onEditProgress }: {
+  book: Book; progress: Progress; onRead: () => void; onSave: (value: Progress) => Promise<void>; onRate: (rating: number) => Promise<void>; onEditProgress: () => void
+}) {
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
   const readable = book.format === 'epub' || book.format === 'pdf'
-  async function save(status: ReadingStatus, percent: number) {
+  async function save(status: ReadingStatus) {
     setWorking(true)
     setError('')
-    try { await onSave({ ...progress, status, percent }); setManual(status === 'read' ? 100 : status === 'unread' ? 0 : percent) }
+    try {
+      const next = { ...progress, status }
+      if (status === 'reading' && progress.status === 'read') {
+        delete next.pagesRead
+        delete next.totalPages
+      }
+      await onSave(next)
+    }
     catch (issue) { setError(message(issue)) }
     finally { setWorking(false) }
   }
@@ -59,45 +114,42 @@ function BookDetails({ book, progress, onClose, onRead, onSave, onRate, onSearch
     catch (issue) { setError(message(issue)) }
     finally { setWorking(false) }
   }
-  return <Modal title={book.title} onClose={onClose} className="book-modal">
-    <div className="book-detail">
-      <Cover book={book} />
-      <div>
-        <div className="tags">{[book.format?.toUpperCase(), book.year, ...(book.genres ?? []).slice(0, 3)].filter(Boolean).map(tag => <span className="tag" key={tag}>{tag}</span>)}</div>
-        <h2>{book.title}</h2>
-        {book.author && <p className="muted">{book.author}</p>}
-        {book.overview && <BookOverview overview={book.overview} />}
-        <div className="button-row">
-          {readable && <button className="button primary" onClick={onRead}><BookOpen size={17} />{progress.position && progress.status !== 'read' ? 'Resume reading' : 'Open book'}</button>}
-          <a className="button secondary" href={bookURL(book.id, 'file')} download><ArrowDownToLine size={17} />Download</a>
+  return <BookDetailPage title={book.title} author={book.author} cover={<Cover book={book} />}
+    backURL="#" backLabel="Back to library"
+    facts={book.format || book.year || book.genres?.length ? <>
+      {book.format && <div><dt>Format</dt><dd>{book.format.toUpperCase()}</dd></div>}
+      {book.year && <div><dt>Publication year</dt><dd>{book.year}</dd></div>}
+      {book.genres?.length ? <div><dt>Genres</dt><dd>{book.genres.slice(0, 3).join(', ')}</dd></div> : null}
+    </> : null}
+    actions={<>
+      {readable && <button className="button primary" onClick={onRead}><BookOpen size={17} />{progress.position && progress.status !== 'read' ? 'Resume reading' : 'Open book'}</button>}
+      <a className="button secondary" href={bookURL(book.id, 'file')} download><ArrowDownToLine size={17} />Download</a>
+      <a className="text-button" href={onlineSearchURL([book.title, book.author].filter(Boolean).join(' '))}><Globe2 size={16} /> Search for this book online</a>
+    </>}
+    synopsis={book.overview?.trim() ? <BookOverview overview={book.overview} /> : null}
+    controls={<section className="local-book-controls" aria-label="Your reading activity">
+      <div className="detail-progress">
+        <h3>Reading progress</h3>
+        <div className="segmented" aria-label="Reading status">
+          {([['unread', 'Unread'], ['reading', 'Reading'], ['read', 'Read']] as const).map(([id, label]) =>
+            <button key={id} type="button" disabled={working} aria-pressed={progress.status === id} onClick={() => void save(id)}>{label}</button>)}
         </div>
-        <button type="button" className="text-button" onClick={onSearch}><Globe2 size={16} /> Search for this book online</button>
-        {!readable && <p className="small muted">Read this format in an external app and update your progress here.</p>}
+        <p className="muted small">{progress.totalPages ? `${progress.pagesRead ?? 0} of ${progress.totalPages} pages read` : `${progress.percent}% read`}</p>
+        <button className="button secondary" type="button" disabled={working} onClick={onEditProgress}>Update progress</button>
       </div>
-    </div>
-    <div className="detail-progress">
-      <h3>Reading progress</h3>
-      <div className="segmented" aria-label="Reading status">
-        {([['unread', 'Unread'], ['reading', 'Reading'], ['read', 'Read']] as const).map(([id, label]) =>
-          <button key={id} type="button" disabled={working} aria-pressed={progress.status === id} onClick={() => void save(id, progress.percent)}>{label}</button>)}
+      <div className="detail-progress">
+        <h3>Your rating</h3>
+        <div className="rating-stars" role="group" aria-label="Rate this book">
+          {[1, 2, 3, 4, 5].map(star => <button key={star} type="button" className="icon-btn rating-star"
+            aria-label={`Rate ${star} out of 5`} aria-pressed={progress.rating === star} disabled={working} onClick={() => void rate(star)}>
+            <Star size={23} fill={(progress.rating ?? 0) >= star ? 'currentColor' : 'none'} />
+          </button>)}
+          {Boolean(progress.rating) && <button className="text-button" type="button" disabled={working} onClick={() => void rate(0)}>Clear rating</button>}
+        </div>
       </div>
-      {(progress.status === 'reading' || !readable && progress.status !== 'read') && <form className="manual-progress" onSubmit={event => { event.preventDefault(); void save(manual === 100 ? 'read' : 'reading', manual) }}>
-        <label>Percent read <input type="number" min={0} max={100} value={manual} onChange={event => setManual(Number(event.currentTarget.value))} required /></label>
-        <button className="button secondary" disabled={working}>Save progress</button>
-      </form>}
-    </div>
-    <div className="detail-progress">
-      <h3>Your rating</h3>
-      <div className="rating-stars" role="group" aria-label="Rate this book">
-        {[1, 2, 3, 4, 5].map(star => <button key={star} type="button" className="icon-btn rating-star"
-          aria-label={`Rate ${star} out of 5`} aria-pressed={progress.rating === star} disabled={working} onClick={() => void rate(star)}>
-          <Star size={23} fill={(progress.rating ?? 0) >= star ? 'currentColor' : 'none'} />
-        </button>)}
-        {Boolean(progress.rating) && <button className="text-button" type="button" disabled={working} onClick={() => void rate(0)}>Clear rating</button>}
-      </div>
-    </div>
-    {error && <p className="error" role="alert">{error}</p>}
-  </Modal>
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>}
+  />
 }
 
 function SettingsPanel({ user, onUser, onClose, onLogout }: { user: Profile; onUser: (user: Profile) => void; onClose: () => void; onLogout: () => Promise<void> }) {
@@ -145,17 +197,19 @@ export function Library({ user, onUser, onLogout }: { user: Profile; onUser: (us
   const [shelf, setShelf] = useState<Shelf>('all')
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState('title')
-  const [selected, setSelected] = useState<Book>()
+  const [editingProgress, setEditingProgress] = useState<Book>()
   const [reading, setReading] = useState<Book>()
   const [settings, setSettings] = useState(false)
-  const [online, setOnline] = useState(readOnlineSearch)
+  const [route, setRoute] = useState(readBookRoute)
+  const online = route?.local ? undefined : route
+  const local = route?.local ? books.find(book => book.id === route.local) : undefined
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
 
   useEffect(() => {
     const navigate = () => {
-      setOnline(readOnlineSearch())
+      setRoute(readBookRoute())
       window.scrollTo(0, 0)
     }
     window.addEventListener('hashchange', navigate)
@@ -182,19 +236,18 @@ export function Library({ user, onUser, onLogout }: { user: Profile; onUser: (us
   }
   const counts = { all: books.length, reading: books.filter(book => progress[book.id]?.status === 'reading').length, read: books.filter(book => progress[book.id]?.status === 'read').length }
   const visible = useMemo(() => {
-    const term = search.trim().toLocaleLowerCase()
-    return books.filter(book => (shelf === 'all' || progress[book.id]?.status === shelf) && [book.title, book.author, ...(book.genres ?? [])].some(value => value?.toLocaleLowerCase().includes(term)))
+    return books.filter(book => shelf === 'all' || progress[book.id]?.status === shelf)
       .sort((a, b) => sort === 'recent' ? (b.added ?? '').localeCompare(a.added ?? '') || a.title.localeCompare(b.title) :
         sort === 'author' ? (a.author ?? '\uffff').localeCompare(b.author ?? '\uffff') || a.title.localeCompare(b.title) : a.title.localeCompare(b.title))
-  }, [books, progress, shelf, search, sort])
-  const resume = books.filter(book => progress[book.id]?.status === 'reading').sort((a, b) => (progress[b.id]?.updated ?? '').localeCompare(progress[a.id]?.updated ?? ''))[0]
+  }, [books, progress, shelf, sort])
+  const inProgress = books.filter(book => progress[book.id]?.status === 'reading').sort((a, b) => (progress[b.id]?.updated ?? '').localeCompare(progress[a.id]?.updated ?? ''))
 
   return <div className="app-shell">
     <aside className="sidebar">
       <Brand />
       <nav aria-label="Shelves">
         <p className="nav-heading">LIBRARY</p>
-        {sections.map(({ id, label, icon: Icon }) => <button key={id} aria-current={!online && shelf === id ? 'page' : undefined} onClick={() => { if (online) window.location.hash = ''; setShelf(id); setSearch('') }}><Icon size={18} /><span>{label}</span><small>{counts[id]}</small></button>)}
+        {sections.map(({ id, label, icon: Icon }) => <button key={id} aria-current={!route && shelf === id ? 'page' : undefined} onClick={() => { if (route) window.location.hash = ''; setShelf(id); setSearch('') }}><Icon size={18} /><span>{label}</span><small>{counts[id]}</small></button>)}
         <a className="sidebar-link" aria-current={online ? 'page' : undefined} href={onlineSearchURL(online?.term ?? search, online?.page)}><Globe2 size={18} /><span>Search online</span></a>
       </nav>
       <div className="sidebar-bottom">
@@ -204,31 +257,49 @@ export function Library({ user, onUser, onLogout }: { user: Profile; onUser: (us
     </aside>
     <main className="library">
       <header className="library-top">{online ? <span><Globe2 size={16} /> Open Library</span> : <><span><span className="connection-dot" />{user.serverName}</span><button className="icon-btn" aria-label="Refresh library" title="Refresh library" onClick={() => setRefresh(value => value + 1)} disabled={busy}><RefreshCw size={17} /></button></>}</header>
-      {online ? <BookSearch key={JSON.stringify([online.term, online.page])} term={online.term} page={online.page} /> : <div className="library-content">
+      {online?.series ? <OnlineSeriesPage key={online.series} series={online.series} work={online.work} term={online.term} page={online.page} /> : online?.work ? <OnlineBookPage key={online.work} work={online.work} term={online.term} page={online.page} /> : online ? <BookSearch key={JSON.stringify([online.term, online.page])} term={online.term} page={online.page} /> : route?.local ? local ?
+        <LocalBookPage key={local.id} book={local} progress={progress[local.id] ?? initialProgress} onRead={() => setReading(local)}
+          onSave={value => save(local.id, value)} onRate={rating => rate(local.id, rating)} onEditProgress={() => setEditingProgress(local)} />
+        : <div className="library-content">
+          <a className="text-button" href="#"><ArrowLeft size={16} /> Back to library</a>
+          <div className="library-state" role={busy ? 'status' : 'alert'}>
+            <h2>{busy ? 'Loading your library' : error ? 'Couldn’t load your library' : 'Book not found'}</h2>
+            {error && <><p>{error}</p><button className="button secondary" onClick={() => setRefresh(value => value + 1)}>Try again</button></>}
+          </div>
+        </div> : <div className="library-content">
         <div className="library-heading"><div><h1>{sections.find(section => section.id === shelf)?.title}</h1><p className="muted">{shelf === 'all' ? 'Browse and read books from Jellyfin.' : shelf === 'reading' ? 'Pick up where you left off.' : 'The books you’ve marked as read.'}</p></div></div>
-        {!busy && !error && shelf === 'all' && resume && !search && <section className="resume-card">
-          <div className="resume-cover"><Cover key={resume.id} book={resume} /></div><div><span className="resume-label">CONTINUE READING</span><h2>{resume.title}</h2><p>{progress[resume.id].percent}% read</p></div>
-          <button className="button light" onClick={() => resume.format === 'epub' || resume.format === 'pdf' ? setReading(resume) : setSelected(resume)}>Continue <ArrowRight size={17} /></button>
+        {!busy && !error && shelf === 'all' && inProgress.length > 0 && <section className="resume-section" aria-labelledby="resume-heading">
+          <h2 id="resume-heading">Continue reading</h2>
+          {inProgress.map(book => <article className="resume-card" key={book.id}>
+            <div className="resume-cover"><Cover book={book} /></div>
+            <div><h3>{book.title}</h3><p>{progress[book.id].totalPages
+              ? `${progress[book.id].pagesRead ?? 0} of ${progress[book.id].totalPages} pages read`
+              : `${progress[book.id].percent}% read`}</p></div>
+            <div className="resume-actions">
+              <button className="button secondary" aria-label={`Update progress for ${book.title}`} onClick={() => setEditingProgress(book)}>Update progress</button>
+              <button className="button light" aria-label={`Continue reading ${book.title}`} onClick={() => book.format === 'epub' || book.format === 'pdf' ? setReading(book) : window.location.hash = localBookURL(book.id)}>Continue <ArrowRight size={17} /></button>
+            </div>
+          </article>)}
         </section>}
         <div className="library-tools">
-          <label className="search"><Search size={18} /><input type="search" placeholder="Search title, author, or genre" aria-label="Search books" value={search} onChange={event => setSearch(event.currentTarget.value)} /></label>
+          <LibrarySearch books={books} query={search} onQuery={setSearch} />
           <label className="select-wrap"><select aria-label="Sort books" value={sort} onChange={event => setSort(event.currentTarget.value)}><option value="title">Title A–Z</option><option value="author">Author A–Z</option><option value="recent">Recently added</option></select><ChevronDown size={16} /></label>
         </div>
         {busy ? <div className="library-state" role="status"><RefreshCw className="spin" size={27} /><h2>Loading your library</h2></div> :
           error ? <div className="library-state" role="alert"><CircleAlert size={28} /><h2>Couldn’t load your library</h2><p>{error}</p><button className="button secondary" onClick={() => setRefresh(value => value + 1)}>Try again</button></div> :
-          !visible.length ? <div className="library-state"><BookOpen size={30} /><h2>{search ? 'No matching books' : shelf === 'all' ? 'Your shelves are empty' : 'No books on this shelf'}</h2><p>{search ? 'Try another title, author, or genre.' : shelf === 'all' ? 'Add books to Jellyfin and make sure the connected account can access them.' : 'Your books will appear here as you update their reading status.'}</p></div> :
+          !visible.length ? <div className="library-state"><BookOpen size={30} /><h2>{shelf === 'all' ? 'Your shelves are empty' : 'No books on this shelf'}</h2><p>{shelf === 'all' ? 'Add books to Jellyfin and make sure the connected account can access them.' : 'Your books will appear here as you update their reading status.'}</p></div> :
           <><p className="book-count">{visible.length} {visible.length === 1 ? 'book' : 'books'}</p><div className="book-grid">
-            {visible.map(book => <button className="book-card" key={book.id} onClick={() => setSelected(book)}>
+            {visible.map(book => <a className="book-card" key={book.id} href={localBookURL(book.id)}>
               <div className="book-cover-wrap"><Cover book={book} />{progress[book.id]?.status === 'read' && <span className="read-badge" title="Read"><Check size={15} /></span>}</div>
               <strong>{book.title}</strong><span>{book.author || book.format?.toUpperCase()}</span>
               {Boolean(progress[book.id]?.rating) && <span className="book-rating"><Star size={13} fill="currentColor" /> {progress[book.id].rating}/5</span>}
               {progress[book.id]?.status === 'reading' && <ProgressBar progress={progress[book.id]} />}
-            </button>)}
+            </a>)}
           </div></>}
       </div>}
     </main>
-    {selected && <BookDetails book={selected} progress={progress[selected.id] ?? initialProgress} onClose={() => setSelected(undefined)} onRead={() => { setReading(selected); setSelected(undefined) }} onSave={value => save(selected.id, value)} onRate={rating => rate(selected.id, rating)}
-      onSearch={() => { window.location.hash = onlineSearchURL([selected.title, selected.author].filter(Boolean).join(' ')); setSelected(undefined) }} />}
+    {editingProgress && <UpdateProgress book={editingProgress} progress={progress[editingProgress.id] ?? initialProgress}
+      onClose={() => setEditingProgress(undefined)} onSave={value => save(editingProgress.id, value)} />}
     {settings && <SettingsPanel user={user} onUser={updated => { if (updated.serverUrl !== user.serverUrl) { setBooks([]); setProgress({}) }; onUser(updated); setRefresh(value => value + 1) }} onClose={() => setSettings(false)} onLogout={onLogout} />}
     {reading && <Suspense fallback={<div className="reader-loading" role="status">Opening reader…</div>}><Reader key={reading.id} book={reading} saved={progress[reading.id] ?? initialProgress} owner={user.username} onSave={value => save(reading.id, value)} onClose={() => setReading(undefined)} /></Suspense>}
   </div>

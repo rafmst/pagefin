@@ -48,7 +48,9 @@ func newApp(file string, assets fs.FS) (*application, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &application{file: file, db: db, jelly: newJellyfin(db.Device), online: newOnlineCatalog(), sessions: make(map[string]loginSession), assets: assets, passwordWork: make(chan struct{}, 2)}, nil
+	catalog := newOnlineCatalog()
+	catalog.detailsDir = file + ".online-books"
+	return &application{file: file, db: db, jelly: newJellyfin(db.Device), online: catalog, sessions: make(map[string]loginSession), assets: assets, passwordWork: make(chan struct{}, 2)}, nil
 }
 
 func jsonResponse(w http.ResponseWriter, status int, value any) {
@@ -324,12 +326,26 @@ func (a *application) putProgress(w http.ResponseWriter, r *http.Request, key st
 		problem(w, 400, "Invalid book progress.")
 		return
 	}
+	if p.TotalPages < 0 || p.TotalPages > 2147483647 || p.PagesRead < 0 || p.PagesRead > p.TotalPages {
+		problem(w, 400, "Invalid page progress.")
+		return
+	}
 	p.Updated = time.Now().UTC()
+	if p.TotalPages > 0 && p.Status == "reading" {
+		if p.PagesRead == p.TotalPages {
+			p.Status = "read"
+		} else {
+			p.Percent = min(99, int((int64(p.PagesRead)*100+int64(p.TotalPages)/2)/int64(p.TotalPages)))
+		}
+	}
 	if p.Status == "read" {
 		p.Percent = 100
+		p.PagesRead = p.TotalPages
 	}
 	if p.Status == "unread" {
 		p.Percent = 0
+		p.PagesRead = 0
+		p.TotalPages = 0
 		p.Position = ""
 	}
 	a.mu.Lock()
@@ -462,6 +478,12 @@ func (a *application) routes() http.Handler {
 	mux.HandleFunc("GET /api/books", a.reader(a.listBooks))
 	mux.HandleFunc("GET /api/online-search", a.reader(func(w http.ResponseWriter, r *http.Request, _ string, _ account, _ connection) {
 		a.online.search(w, r)
+	}))
+	mux.HandleFunc("GET /api/online-books/{id}", a.reader(func(w http.ResponseWriter, r *http.Request, _ string, _ account, _ connection) {
+		a.online.details(w, r)
+	}))
+	mux.HandleFunc("GET /api/online-series/{id}", a.reader(func(w http.ResponseWriter, r *http.Request, _ string, _ account, _ connection) {
+		a.online.series(w, r)
 	}))
 	mux.HandleFunc("GET /api/progress", a.reader(a.listProgress))
 	mux.HandleFunc("PUT /api/progress/{id}", a.reader(a.putProgress))

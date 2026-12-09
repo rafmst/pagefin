@@ -15,11 +15,13 @@ import (
 )
 
 type progress struct {
-	Rating   int       `json:"rating,omitempty"`
-	Status   string    `json:"status"`
-	Percent  int       `json:"percent"`
-	Position string    `json:"position,omitempty"`
-	Updated  time.Time `json:"updated"`
+	Rating     int       `json:"rating,omitempty"`
+	Status     string    `json:"status"`
+	Percent    int       `json:"percent"`
+	PagesRead  int       `json:"pagesRead,omitempty"`
+	TotalPages int       `json:"totalPages,omitempty"`
+	Position   string    `json:"position,omitempty"`
+	Updated    time.Time `json:"updated"`
 }
 type account struct {
 	Name     string
@@ -102,8 +104,16 @@ func (a *application) update(edit func(*database) error) error {
 	if err != nil {
 		return err
 	}
-	folder := filepath.Dir(a.file)
-	if err = os.MkdirAll(folder, 0700); err != nil {
+	if err = writePagefinFile(a.file, data); err != nil {
+		return err
+	}
+	a.db = next
+	return nil
+}
+
+func writePagefinFile(file string, data []byte) error {
+	folder := filepath.Dir(file)
+	if err := os.MkdirAll(folder, 0700); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(folder, ".pagefin-")
@@ -122,9 +132,8 @@ func (a *application) update(edit func(*database) error) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if err = os.Rename(tmp.Name(), a.file); err != nil {
+	if err = os.Rename(tmp.Name(), file); err != nil {
 		return err
 	}
-	a.db = next
 	return nil
 }

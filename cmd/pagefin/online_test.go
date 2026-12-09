@@ -1,11 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 )
 
@@ -13,84 +13,116 @@ type onlineTransport func(*http.Request) (*http.Response, error)
 
 func (f onlineTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func TestOnlineSearchReturnsCatalogResultsAndCachesRequests(t *testing.T) {
+func hardcoverFixture(t *testing.T, handler func(string, map[string]any) string) *onlineCatalog {
+	t.Helper()
 	catalog := newOnlineCatalog()
-	requests := 0
+	catalog.hardcoverToken = "test-token"
 	catalog.client.Transport = onlineTransport(func(r *http.Request) (*http.Response, error) {
+		t.Helper()
+		var request struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		if r.Method != "POST" || r.URL.String() != hardcoverURL || r.Header.Get("Authorization") != "Bearer test-token" ||
+			json.NewDecoder(r.Body).Decode(&request) != nil {
+			t.Fatal("Invalid Hardcover request")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(handler(request.Query, request.Variables)))}, nil
+	})
+	return catalog
+}
+
+func TestOnlineSearchReturnsCatalogResultsAndCachesRequests(t *testing.T) {
+	requests := 0
+	catalog := hardcoverFixture(t, func(query string, variables map[string]any) string {
 		requests++
-		if r.URL.Host != "openlibrary.org" || r.URL.Path != "/search.json" || r.URL.Query().Get("q") != "The Book & Me" || r.URL.Query().Get("page") != "2" {
-			t.Fatalf("unexpected provider request: %s", r.URL)
+		if !strings.Contains(query, "PagefinSearch") || variables["query"] != "The Book & Me" || variables["page"] != float64(2) {
+			t.Fatalf("unexpected search variables: %v", variables)
 		}
-		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
-			t.Fatal("private credentials sent upstream")
-		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"numFound":42,"docs":[{"key":"/works/OL100W","title":"The Book & Me","author_name":["A. Reader"],"first_publish_year":2020,"cover_i":52},{"key":"OL102W","title":"Other Book"},{"key":"//other.example","title":"Invalid link"}]}`))}, nil
+		return `{"data":{"search":{"results":{"found":42,"hits":[{"document":{"id":"100","title":"The Book & Me","author_names":["A. Reader"],"release_year":2020,"image":{"url":"https://assets.hardcover.app/cover.jpg"}}},{"document":{"id":"102","title":"Other Book","image":{"url":"https://other.example/cover.jpg"}}}]}}}}`
 	})
 	for range 2 {
 		res := httptest.NewRecorder()
 		catalog.search(res, httptest.NewRequest("GET", "/api/online-search?q=The+Book+%26+Me&page=2", nil))
 		body := res.Body.String()
-		if res.Code != 200 || !strings.Contains(body, `"total":42`) || !strings.Contains(body, `"key":"OL100W"`) || !strings.Contains(body, `"key":"OL102W"`) || strings.Contains(body, "other.example") {
+		if res.Code != 200 || !strings.Contains(body, `"total":42`) || !strings.Contains(body, `"key":"100"`) ||
+			!strings.Contains(body, `"cover_url":"https://assets.hardcover.app/cover.jpg"`) || strings.Contains(body, "other.example") {
 			t.Fatalf("unexpected response %d: %s", res.Code, body)
 		}
 	}
 	if requests != 1 {
-		t.Fatalf("internal cache issued %d provider requests", requests)
+		t.Fatalf("expected one Hardcover request, got %d", requests)
 	}
 }
 
 func TestOnlineBookDetails(t *testing.T) {
-	folder := t.TempDir()
-	catalog := newOnlineCatalog()
-	catalog.detailsDir = folder
-	var requests atomic.Int32
-	catalog.client.Transport = onlineTransport(func(r *http.Request) (*http.Response, error) {
-		requests.Add(1)
-		var payload string
-		switch r.URL.Path {
-		case "/search.json":
-			if strings.Contains(r.URL.Query().Get("q"), `subject:"Magic"`) {
-				payload = `{"docs":[{"key":"OL100W","title":"The Book"},{"key":"OL101W","title":"Another Book"}]}`
-				break
+	requests := 0
+	catalog := hardcoverFixture(t, func(query string, variables map[string]any) string {
+		requests++
+		switch {
+		case strings.Contains(query, "PagefinBook"):
+			if variables["id"] != float64(100) {
+				t.Fatal(variables)
 			}
-			if r.URL.Query().Get("q") != `key:"/works/OL100W"` || !strings.Contains(r.URL.Query().Get("fields"), "number_of_pages_median") {
-				t.Fatalf("unexpected work lookup: %s", r.URL)
-			}
-			payload = `{"docs":[{"key":"/works/OL100W","title":"The Book","author_name":["A. Reader"],"cover_i":52,"number_of_pages_median":240}]}`
-		case "/works/OL100W.json":
-			payload = `{"description":{"value":"A synopsis."},"subjects":["Magic"],"series":[{"series":{"key":"/series/OL42L"},"position":"1"}]}`
-		case "/series/OL42L.json":
-			payload = `{"name":"The Series"}`
-		case "/works/OL100W/ratings.json":
-			payload = `{"summary":{"average":4.25,"count":12}}`
+			return `{"data":{"books_by_pk":{"id":100,"title":"The Book","pages":240,"rating":4.25,"ratings_count":12,"description":"A synopsis.","book_series":[{"position":1,"series":{"id":42,"name":"The Series"}}],"cached_similar_book_ids":[100,101,102,101]}}}`
+		case strings.Contains(query, "PagefinSummaries"):
+			return `{"data":{"books":[{"id":102,"title":"Second Similar Book"},{"id":101,"title":"First Similar Book"}]}}`
 		default:
-			t.Fatalf("unexpected provider request: %s", r.URL)
+			t.Fatal("unexpected Hardcover query")
+			return ""
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(payload))}, nil
 	})
+	catalog.detailsDir = t.TempDir()
 	for visit := range 3 {
 		if visit == 2 {
-			catalog = newOnlineCatalog()
-			catalog.detailsDir = folder
-			catalog.client.Transport = onlineTransport(func(*http.Request) (*http.Response, error) {
+			restarted := hardcoverFixture(t, func(string, map[string]any) string {
 				t.Fatal("saved details should survive a restart without a provider request")
-				return nil, nil
+				return ""
 			})
+			restarted.detailsDir = catalog.detailsDir
+			catalog = restarted
 		}
 		res := httptest.NewRecorder()
-		req := httptest.NewRequest("GET", "/api/online-books/OL100W", nil)
-		req.SetPathValue("id", "OL100W")
+		req := httptest.NewRequest("GET", "/api/online-books/100", nil)
+		req.SetPathValue("id", "100")
 		catalog.details(res, req)
 		body := res.Body.String()
-		if res.Code != 200 || !strings.Contains(body, `"number_of_pages_median":240`) ||
-			!strings.Contains(body, `"rating":{"average":4.25,"count":12}`) ||
+		if res.Code != 200 || !strings.Contains(body, `"pages":240`) ||
+			!strings.Contains(body, `"hardcover_rating":{"average":4.25,"count":12}`) ||
 			!strings.Contains(body, `"description":"A synopsis."`) ||
-			!strings.Contains(body, `"series":[{"id":"OL42L","name":"The Series","position":"1"}]`) ||
-			!strings.Contains(body, `"similar":[{"key":"OL101W","title":"Another Book"}]`) {
+			!strings.Contains(body, `"series":[{"id":"42","name":"The Series","position":"1"}]`) ||
+			!strings.Contains(body, `"similar":[{"key":"101","title":"First Similar Book"},{"key":"102","title":"Second Similar Book"}]`) {
 			t.Fatalf("unexpected response %d: %s", res.Code, body)
 		}
 	}
-	if requests.Load() != 5 {
-		t.Fatalf("expected cached details, got %d provider requests", requests.Load())
+	if requests != 2 {
+		t.Fatalf("expected two Hardcover requests, got %d", requests)
+	}
+}
+
+func TestSeriesListsOnlyMainNumberedBooksInOrder(t *testing.T) {
+	catalog := hardcoverFixture(t, func(query string, variables map[string]any) string {
+		if !strings.Contains(query, "compilation: { _eq: false }") || !strings.Contains(query, "canonical_id: { _is_null: true }") {
+			t.Fatal("expected Hardcover to exclude compilations and alternate editions")
+		}
+		return `{"data":{"series":[{"name":"Example Series","book_series":[
+			{"position":2,"book":{"id":102,"title":"Book Two"}},
+			{"position":0.5,"book":{"id":99,"title":"Prequel"}},
+			{"position":1.5,"book":{"id":199,"title":"Side Story"}},
+			{"position":1.0,"book":{"id":101,"title":"Book One"}},
+			{"position":null,"book":{"id":300,"title":"Companion"}}
+		]}]}}`
+	})
+	req := httptest.NewRequest("GET", "/api/online-series/42", nil)
+	req.SetPathValue("id", "42")
+	res := httptest.NewRecorder()
+	catalog.series(res, req)
+	var result struct {
+		Books []onlineSeriesBook `json:"books"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil || res.Code != 200 || len(result.Books) != 2 ||
+		result.Books[0].Position != 1 || result.Books[0].Title != "Book One" ||
+		result.Books[1].Position != 2 || result.Books[1].Title != "Book Two" {
+		t.Fatalf("unexpected series response %d: %s", res.Code, res.Body.String())
 	}
 }

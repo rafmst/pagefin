@@ -1,6 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, BookOpen, Bookmark, Check, ChevronDown, CircleAlert, Copy, Globe2, LibraryBig, LogOut, RefreshCw, Settings, Star, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, BookOpen, Bookmark, Check, ChevronDown, CircleAlert, Copy, Globe2, LibraryBig, LogOut, Pencil, RefreshCw, Settings, Star, X } from 'lucide-react'
 import { api, bookURL, initialProgress, message } from './api'
 import type { Book, Profile, Progress, ReadingStatus } from './api'
 import { Brand, ServerFields } from './Entry'
@@ -29,7 +29,7 @@ export function Modal({ title, children, onClose, className = '' }: { title: str
 }
 
 function ProgressBar({ progress }: { progress: Progress }) {
-  return <div className="progress" title={`${progress.percent}%`}><span style={{ width: progress.percent + '%' }} /></div>
+  return <div className="progress" role="progressbar" aria-label="Reading progress" aria-valuenow={progress.percent} title={`${progress.percent}%`}><span style={{ width: progress.percent + '%' }} /></div>
 }
 
 function UpdateProgress({ book, progress, onClose, onSave }: {
@@ -88,8 +88,43 @@ function LibraryHeader({ serverName, onRefresh, busy, children }: {
       <span><span className="connection-dot" />{serverName}</span>
       {children}
       <button className="icon-btn library-refresh" aria-label="Refresh library" title="Refresh library" onClick={onRefresh} disabled={busy}><RefreshCw size={17} /></button>
-    </> : <span><Globe2 size={16} /> Open Library</span>}
+    </> : <span><Globe2 size={16} /> Hardcover</span>}
   </header>
+}
+
+const readingStatuses = { unread: 'Unread', reading: 'Reading', read: 'Read' } as const
+
+function ReadingStatusMenu({ status, disabled, onChange }: {
+  status: ReadingStatus; disabled: boolean; onChange: (status: ReadingStatus) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menuID = useId()
+  return <div className="reading-status-menu"
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}
+    onKeyDown={event => {
+      if (open && event.key === 'Escape') {
+        event.stopPropagation()
+        trigger.current?.focus()
+        setOpen(false)
+      }
+    }}>
+    <button ref={trigger} type="button" className={`button secondary${status === 'read' ? ' reading-status-complete' : ''}`} disabled={disabled}
+      aria-label={`Reading status: ${readingStatuses[status]}`} aria-expanded={open}
+      aria-controls={open ? menuID : undefined} onClick={() => setOpen(value => !value)}>
+      {status === 'read' && <Check size={15} aria-hidden="true" />}{readingStatuses[status]} <ChevronDown size={15} />
+    </button>
+    {open && <div id={menuID} className="reading-status-options" role="group" aria-label="Reading status options">
+      {(Object.keys(readingStatuses) as ReadingStatus[]).map(option => <button key={option} type="button"
+        aria-pressed={option === status} onClick={() => {
+          trigger.current?.focus()
+          setOpen(false)
+          if (option !== status) onChange(option)
+        }}>
+        <span>{readingStatuses[option]}</span>{option === status && <Check size={15} aria-hidden="true" />}
+      </button>)}
+    </div>}
+  </div>
 }
 
 function LocalBookPage({ book, progress, onRead, onSave, onRate, onEditProgress, serverName, onRefresh, busy }: {
@@ -140,23 +175,18 @@ function LocalBookPage({ book, progress, onRead, onSave, onRate, onEditProgress,
       <div className="local-book-toolbar" role="group" aria-label="Book actions">
         {readable && <button className="button primary" onClick={onRead}><BookOpen size={17} />{progress.position && progress.status !== 'read' ? 'Resume reading' : 'Open book'}</button>}
         <a className="button secondary" href={bookURL(book.id, 'file')} download><ArrowDownToLine size={17} />Download</a>
-        <label className="select-wrap">
-          <select aria-label="Reading status" value={progress.status} disabled={working}
-            onChange={event => void save(event.currentTarget.value as ReadingStatus)}>
-            <option value="unread">Unread</option>
-            <option value="reading">Reading</option>
-            <option value="read">Read</option>
-          </select>
-          <ChevronDown size={16} />
-        </label>
-        <div className="local-book-progress">
-          <button className="button secondary" type="button" disabled={working} onClick={onEditProgress}>Update progress</button>
-          <span>{progress.totalPages ? `${progress.pagesRead ?? 0} of ${progress.totalPages} pages read` : `${progress.percent}% read`}</span>
-        </div>
+        <ReadingStatusMenu status={progress.status} disabled={working} onChange={status => void save(status)} />
       </div>
       {error && !ratingOpen && <p className="error local-book-action-error" role="alert">{error}</p>}
     </LibraryHeader>
     <CatalogBookPage book={result?.book} loading={loadingCatalog} local={book} fallbackCover={<Cover book={book} />}
+      coverFooter={<div className="local-detail-progress">
+        <ProgressBar progress={progress} />
+        <div className="local-detail-progress-label">
+          <p>{progress.totalPages ? `${progress.pagesRead ?? 0} of ${progress.totalPages} pages read` : `${progress.percent}% read`}</p>
+          <button className="icon-btn" type="button" disabled={working} onClick={onEditProgress} aria-label="Update progress" title="Update progress"><Pencil size={14} aria-hidden="true" /></button>
+        </div>
+      </div>}
       fallbackSynopsis={book.overview?.trim() ? <BookOverview overview={book.overview} /> : null}
       personalRating={<RatingRow source="Your rating" rating={progress.rating ? { average: progress.rating } : undefined}
         disabled={working} onEdit={() => { setError(''); setRatingOpen(true) }} />} />

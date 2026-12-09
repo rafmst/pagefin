@@ -50,6 +50,7 @@ func newApp(file string, assets fs.FS) (*application, error) {
 	}
 	catalog := newOnlineCatalog()
 	catalog.detailsDir = file + ".online-books"
+	catalog.hardcoverToken = loadHardcoverToken(file)
 	return &application{file: file, db: db, jelly: newJellyfin(db.Device), online: catalog, sessions: make(map[string]loginSession), assets: assets, passwordWork: make(chan struct{}, 2)}, nil
 }
 
@@ -544,7 +545,7 @@ func (a *application) routes() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' blob: data:; img-src 'self' blob: data: https://covers.openlibrary.org https://archive.org https://*.archive.org; font-src 'self' blob: data:; frame-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' blob: data:; img-src 'self' blob: data: https://assets.hardcover.app https://archive.org https://*.archive.org; font-src 'self' blob: data:; frame-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Cache-Control", "no-store")
 			if r.Method != "GET" && r.Method != "HEAD" {

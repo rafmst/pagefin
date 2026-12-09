@@ -66,11 +66,11 @@ export function LibrarySearch({ books, query, onQuery }: { books: Book[]; query:
         </a>
       </li>)}</ul> : <p>No matching local books.</p>}
       {searchOnline && <>
-        <h2>Open Library</h2>
+        <h2>Hardcover</h2>
         {!remote ? <p role="status">Searching online…</p> : remote.error ? <p role="status">{remote.error}</p> :
           remote.books?.length ? <ul>{remote.books.slice(0, 5).map(book => <li key={book.key}>
             <a href={`#/online-books/${book.key}?${new URLSearchParams({ q: term })}`}>
-              <div className="library-search-cover" aria-hidden="true"><OnlineCover book={book} size="S" /></div>
+              <div className="library-search-cover" aria-hidden="true"><OnlineCover book={book} /></div>
               <div className="library-search-result-text"><strong>{book.title}</strong>{book.author_name?.length ? <span>{book.author_name.join(', ')}</span> : null}</div>
             </a>
           </li>)}</ul> : <p>No matching online books.</p>}

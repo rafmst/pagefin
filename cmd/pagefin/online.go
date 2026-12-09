@@ -6,7 +6,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,20 +18,30 @@ import (
 
 const onlinePageSize = 20
 const onlineDetailsTTL = 7 * 24 * time.Hour
-const onlineSearchFields = "key,title,author_name,first_publish_year,cover_i"
+
+var legacyWorkID = regexp.MustCompile(`^OL[0-9]+W$`)
 
 type onlineBook struct {
-	Key         string             `json:"key"`
-	Title       string             `json:"title"`
-	Authors     []string           `json:"author_name,omitempty"`
-	Year        int                `json:"first_publish_year,omitempty"`
-	Cover       int                `json:"cover_i,omitempty"`
-	Pages       int                `json:"number_of_pages_median,omitempty"`
-	Rating      *onlineRating      `json:"rating,omitempty"`
-	Description string             `json:"description,omitempty"`
-	Series      []onlineSeriesLink `json:"series,omitempty"`
-	Similar     []onlineBook       `json:"similar,omitempty"`
+	Key             string             `json:"key"`
+	Slug            string             `json:"slug,omitempty"`
+	Title           string             `json:"title"`
+	Authors         []string           `json:"author_name,omitempty"`
+	Aliases         []string           `json:"alternative_titles,omitempty"`
+	Year            int                `json:"first_publish_year,omitempty"`
+	CoverURL        string             `json:"cover_url,omitempty"`
+	Pages           int                `json:"pages,omitempty"`
+	HardcoverRating *onlineRating      `json:"hardcover_rating,omitempty"`
+	Description     string             `json:"description,omitempty"`
+	Series          []onlineSeriesLink `json:"series,omitempty"`
+	Similar         []onlineBook       `json:"similar,omitempty"`
 }
+
+type onlineSeriesLink struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Position string `json:"position,omitempty"`
+}
+
 type onlineRating struct {
 	Average float64 `json:"average"`
 	Count   int     `json:"count"`
@@ -42,20 +51,23 @@ type onlineResults struct {
 	Books []onlineBook `json:"books"`
 	Total int          `json:"total"`
 }
+
 type onlineCacheEntry struct {
 	result  onlineResults
 	expires time.Time
 }
+
 type savedOnlineBook struct {
 	Book    onlineBook `json:"book"`
 	Expires time.Time  `json:"expires"`
 }
 
 type onlineCatalog struct {
-	detailsDir string
-	client     *http.Client
-	mu         sync.Mutex
-	cache      map[string]onlineCacheEntry
+	detailsDir     string
+	hardcoverToken string
+	client         *http.Client
+	mu             sync.Mutex
+	cache          map[string]onlineCacheEntry
 }
 
 func newOnlineCatalog() *onlineCatalog {
@@ -65,11 +77,9 @@ func newOnlineCatalog() *onlineCatalog {
 	}
 }
 
-var openLibraryWork = regexp.MustCompile(`^OL[0-9]+W$`)
-
 func (catalog *onlineCatalog) search(w http.ResponseWriter, r *http.Request) {
 	term := strings.TrimSpace(r.URL.Query().Get("q"))
-	if utf8.RuneCountInString(term) < 2 || utf8.RuneCountInString(term) > 160 {
+	if count := utf8.RuneCountInString(term); count < 2 || count > 160 {
 		problem(w, 400, "Enter between 2 and 160 characters to search.")
 		return
 	}
@@ -82,77 +92,83 @@ func (catalog *onlineCatalog) search(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	params := url.Values{
-		"q":      {term},
-		"page":   {strconv.Itoa(page)},
-		"limit":  {strconv.Itoa(onlinePageSize)},
-		"fields": {onlineSearchFields},
-	}
-	catalog.lookup(w, r, params, "")
-}
-
-func (catalog *onlineCatalog) details(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !openLibraryWork.MatchString(id) {
-		problem(w, 404, "Book not found in Open Library.")
+	if catalog.hardcoverToken == "" {
+		problem(w, 503, "Hardcover is not configured on this Pagefin server.")
 		return
 	}
-	params := url.Values{
-		"q":      {`key:"/works/` + id + `"`},
-		"limit":  {"1"},
-		"fields": {onlineSearchFields + ",number_of_pages_median"},
+	result, ok := catalog.searchHardcover(r.Context(), term, page)
+	if !ok {
+		problem(w, 502, "Could not search Hardcover. Try again in a moment.")
+		return
 	}
-	catalog.lookup(w, r, params, id)
+	jsonResponse(w, 200, result)
 }
 
-func writeOnlineResult(w http.ResponseWriter, result onlineResults, workID string) {
-	if workID == "" {
-		jsonResponse(w, 200, result)
-	} else if len(result.Books) == 0 {
-		problem(w, 404, "Book not found in Open Library.")
-	} else {
-		jsonResponse(w, 200, result.Books[0])
+func (catalog *onlineCatalog) searchHardcover(ctx context.Context, term string, page int) (onlineResults, bool) {
+	key := strconv.Itoa(page) + ":" + term
+	catalog.mu.Lock()
+	cached, ok := catalog.cache[key]
+	catalog.mu.Unlock()
+	if ok && time.Now().Before(cached.expires) {
+		return cached.result, true
 	}
-}
 
-func (catalog *onlineCatalog) request(ctx context.Context, path string) (*http.Response, error) {
-	upstream, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return nil, err
-	}
-	upstream.Header.Set("Accept", "application/json")
-	upstream.Header.Set("User-Agent", "Pagefin/0.1.0")
-	return catalog.client.Do(upstream)
-}
-
-func (catalog *onlineCatalog) rating(ctx context.Context, workID string) *onlineRating {
-	response, err := catalog.request(ctx, "https://openlibrary.org/works/"+workID+"/ratings.json")
-	if err != nil {
-		return nil
-	}
-	defer response.Body.Close()
 	var payload struct {
-		Summary *onlineRating `json:"summary"`
+		Search struct {
+			Error   string `json:"error"`
+			Results *struct {
+				Found int `json:"found"`
+				Hits  []struct {
+					Document struct {
+						ID      json.Number    `json:"id"`
+						Slug    string         `json:"slug"`
+						Title   string         `json:"title"`
+						Authors []string       `json:"author_names"`
+						Aliases []string       `json:"alternative_titles"`
+						Year    int            `json:"release_year"`
+						Image   hardcoverImage `json:"image"`
+					} `json:"document"`
+				} `json:"hits"`
+			} `json:"results"`
+		} `json:"search"`
 	}
-	if response.StatusCode != http.StatusOK ||
-		json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&payload) != nil {
-		return nil
+	if !catalog.readHardcover(ctx, hardcoverSearchQuery, map[string]any{"query": term, "page": page}, &payload) ||
+		payload.Search.Error != "" || payload.Search.Results == nil {
+		return onlineResults{}, false
 	}
-	return payload.Summary
+	found := payload.Search.Results
+	result := onlineResults{Books: make([]onlineBook, 0, len(found.Hits)), Total: found.Found}
+	seen := make(map[string]bool)
+	for _, hit := range found.Hits {
+		doc := hit.Document
+		id, err := strconv.Atoi(doc.ID.String())
+		if err != nil || id < 1 || doc.Title == "" || seen[doc.ID.String()] {
+			continue
+		}
+		seen[doc.ID.String()] = true
+		result.Books = append(result.Books, onlineBook{Key: strconv.Itoa(id), Slug: doc.Slug, Title: doc.Title,
+			Authors: doc.Authors, Aliases: doc.Aliases, Year: doc.Year, CoverURL: hardcoverCover(doc.Image.URL)})
+	}
+	catalog.mu.Lock()
+	if len(catalog.cache) >= 128 {
+		clear(catalog.cache)
+	}
+	catalog.cache[key] = onlineCacheEntry{result: result, expires: time.Now().Add(5 * time.Minute)}
+	catalog.mu.Unlock()
+	return result, true
 }
 
-func (catalog *onlineCatalog) savedDetails(workID string) savedOnlineBook {
+func (catalog *onlineCatalog) savedDetails(id string) savedOnlineBook {
 	var saved savedOnlineBook
 	if catalog.detailsDir == "" {
 		return saved
 	}
-	file, err := os.Open(filepath.Join(catalog.detailsDir, workID+".json"))
+	file, err := os.Open(filepath.Join(catalog.detailsDir, id+".json"))
 	if err != nil {
 		return saved
 	}
 	defer file.Close()
-	if json.NewDecoder(io.LimitReader(file, 4<<20)).Decode(&saved) != nil ||
-		saved.Book.Key != workID || saved.Book.Title == "" {
+	if json.NewDecoder(io.LimitReader(file, 4<<20)).Decode(&saved) != nil || saved.Book.Key != id || saved.Book.Title == "" {
 		return savedOnlineBook{}
 	}
 	return saved
@@ -169,83 +185,4 @@ func (catalog *onlineCatalog) saveDetails(book onlineBook) {
 	if err != nil {
 		log.Printf("Could not save online book details for %s: %v", book.Key, err)
 	}
-}
-
-func (catalog *onlineCatalog) lookup(w http.ResponseWriter, r *http.Request, params url.Values, workID string) {
-	key := params.Encode()
-	catalog.mu.Lock()
-	cached, ok := catalog.cache[key]
-	catalog.mu.Unlock()
-	if ok && time.Now().Before(cached.expires) {
-		writeOnlineResult(w, cached.result, workID)
-		return
-	}
-
-	var saved savedOnlineBook
-	if workID != "" {
-		saved = catalog.savedDetails(workID)
-		if time.Now().Before(saved.Expires) {
-			jsonResponse(w, 200, saved.Book)
-			return
-		}
-	}
-	upstreamError := func(status int, message string) {
-		if saved.Book.Key != "" {
-			jsonResponse(w, 200, saved.Book)
-			return
-		}
-		problem(w, status, message)
-	}
-
-	response, err := catalog.request(r.Context(), "https://openlibrary.org/search.json?"+key)
-	if err != nil {
-		upstreamError(502, "Could not reach Open Library. Try again in a moment.")
-		return
-	}
-	defer response.Body.Close()
-	if response.StatusCode == http.StatusTooManyRequests {
-		upstreamError(429, "Open Library is receiving too many searches. Try again in a moment.")
-		return
-	}
-	if response.StatusCode != http.StatusOK {
-		upstreamError(502, "Open Library search is temporarily unavailable.")
-		return
-	}
-
-	var payload struct {
-		Total       int          `json:"numFound"`
-		LegacyTotal int          `json:"num_found"`
-		Docs        []onlineBook `json:"docs"`
-	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&payload); err != nil || payload.Docs == nil {
-		upstreamError(502, "Open Library returned an unreadable search result.")
-		return
-	}
-	result := onlineResults{Books: make([]onlineBook, 0, len(payload.Docs)), Total: max(payload.Total, payload.LegacyTotal)}
-	seen := make(map[string]bool)
-	for _, item := range payload.Docs {
-		item.Key = strings.TrimPrefix(item.Key, "/works/")
-		if !openLibraryWork.MatchString(item.Key) || item.Title == "" || seen[item.Key] || (workID != "" && item.Key != workID) {
-			continue
-		}
-		seen[item.Key] = true
-		result.Books = append(result.Books, item)
-	}
-
-	if workID != "" && len(result.Books) > 0 {
-		book := &result.Books[0]
-		if catalog.enrich(r.Context(), book) {
-			catalog.saveDetails(*book)
-		} else if saved.Book.Key != "" {
-			result.Books[0] = saved.Book
-		}
-	}
-
-	catalog.mu.Lock()
-	if len(catalog.cache) >= 128 {
-		clear(catalog.cache)
-	}
-	catalog.cache[key] = onlineCacheEntry{result: result, expires: time.Now().Add(5 * time.Minute)}
-	catalog.mu.Unlock()
-	writeOnlineResult(w, result, workID)
 }

@@ -9,8 +9,12 @@ Pagefin is a self-hosted ebook library and reader for Umbrel. Browse your Jellyf
 - **Make reading comfortable.** Customize EPUB fonts and text size, zoom in on PDF pages, and choose a light, sepia, or dark reading mode.
 - **Share your library.** Invite other readers and give each person their own shelf, reading progress, and star ratings.
 - **Keep track of every book.** Pagefin saves your place automatically in EPUBs and PDFs. You can also download other ebook formats and track your progress manually.
-- **Find your next read.** Search the Open Library catalog from within Pagefin.
+- **Find your next read.** Search the Hardcover catalog from within Pagefin.
 - **Open Pagefin like an app.** Install it from a supported browser for a dedicated reading window or add it to your home screen.
+
+## Hardcover catalog
+
+Pagefin uses Hardcover for online search, book details, ratings, series and recommendations. Create a personal access token with **read:catalog:data** and **read:catalog:search** on the [Hardcover API settings page](https://hardcover.app/account/api). Set `HARDCOVER_API_TOKEN` in the Pagefin server environment, or put the token in a private file beside the Pagefin data file, appending `.hardcover-token` to its name. With the default data path, that file is `data/pagefin.json.hardcover-token`. Restart Pagefin to load a new token.
 
 ## Technology
 

@@ -3,136 +3,120 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
+	"math"
 	"net/http"
-	"net/url"
-	"regexp"
+	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 )
 
-const openLibraryURL = "https://openlibrary.org"
-
-var openLibrarySeries = regexp.MustCompile(`^OL[0-9]+L$`)
-var seriesCover = regexp.MustCompile(`^//covers\.openlibrary\.org/[bw]/id/([0-9]+)-[SML]\.jpg$`)
-
-type onlineSeriesLink struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Position string `json:"position,omitempty"`
-}
-
-func (catalog *onlineCatalog) readJSON(ctx context.Context, endpoint string, result any) bool {
-	response, err := catalog.request(ctx, endpoint)
-	if err != nil {
-		return false
-	}
-	defer response.Body.Close()
-	return response.StatusCode == http.StatusOK &&
-		json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(result) == nil
-}
-
-func (catalog *onlineCatalog) enrich(ctx context.Context, book *onlineBook) bool {
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
-	var pending sync.WaitGroup
-	pending.Go(func() { book.Rating = catalog.rating(ctx, book.Key) })
-	var work struct {
-		Description json.RawMessage `json:"description"`
-		Subjects    []string        `json:"subjects"`
-		Series      []struct {
-			Series struct {
-				Key string `json:"key"`
-			} `json:"series"`
-			Position string `json:"position"`
-		} `json:"series"`
-	}
-	complete := catalog.readJSON(ctx, openLibraryURL+"/works/"+book.Key+".json", &work)
-	similarOK := false
-	if complete {
-		var formatted struct {
-			Value string `json:"value"`
+func (catalog *onlineCatalog) details(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("id")
+	id, err := strconv.Atoi(key)
+	if err != nil || id < 1 || strconv.Itoa(id) != key {
+		if !legacyWorkID.MatchString(key) {
+			problem(w, 404, "Book not found in Hardcover.")
+			return
 		}
-		if json.Unmarshal(work.Description, &book.Description) != nil && json.Unmarshal(work.Description, &formatted) == nil {
-			book.Description = formatted.Value
+		if catalog.hardcoverToken == "" {
+			problem(w, 503, "Hardcover is not configured on this Pagefin server.")
+			return
 		}
-		pending.Go(func() { book.Similar, similarOK = catalog.similarBooks(ctx, book.Key, book.Title, work.Subjects) })
-		for _, edge := range work.Series {
-			id := strings.TrimPrefix(edge.Series.Key, "/series/")
-			if !openLibrarySeries.MatchString(id) {
-				continue
-			}
-			var series struct {
-				Name string `json:"name"`
-			}
-			if catalog.readJSON(ctx, openLibraryURL+"/series/"+id+".json", &series) && series.Name != "" {
-				book.Series = append(book.Series, onlineSeriesLink{id, series.Name, edge.Position})
-			} else {
-				complete = false
-			}
+		id = catalog.resolveLegacyBook(r.Context(), key)
+		if id == 0 {
+			problem(w, 404, "This older book link could not be matched in Hardcover.")
+			return
 		}
+		key = strconv.Itoa(id)
 	}
-	pending.Wait()
-	return complete && similarOK && book.Rating != nil
-}
-
-func (catalog *onlineCatalog) similarBooks(ctx context.Context, id, title string, subjects []string) ([]onlineBook, bool) {
-	var topical, general []string
-	preferred := map[string]bool{"dystopias": true, "science fiction": true, "fantasy": true, "fantasy fiction": true, "historical fiction": true, "detective and mystery stories": true, "horror fiction": true}
-	fiction := false
-	seen := map[string]bool{"fiction": true, "literature": true, "accessible book": true, "protected daisy": true, "in library": true}
-	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
-	for _, subject := range subjects {
-		subject = strings.TrimSpace(subject)
-		key := strings.ToLower(subject)
-		fiction = fiction || key == "fiction" || preferred[key]
-		if subject == "" || len(subject) > 100 || seen[key] || strings.Contains(key, ":") {
-			continue
+	saved := catalog.savedDetails(key)
+	if time.Now().Before(saved.Expires) {
+		jsonResponse(w, 200, saved.Book)
+		return
+	}
+	if catalog.hardcoverToken == "" {
+		if saved.Book.Key != "" {
+			jsonResponse(w, 200, saved.Book)
+			return
 		}
-		seen[key] = true
-		clause := `subject:"` + quote.Replace(subject) + `"`
-		if preferred[key] {
-			topical = append(topical, clause)
-		} else if len(general) < 6 {
-			general = append(general, clause)
-		}
-	}
-	clauses := append(topical, general...)
-	if len(clauses) == 0 {
-		return nil, true
-	}
-	query := "(" + strings.Join(clauses, " OR ") + `) AND -key:"/works/` + id + `"`
-	if fiction {
-		query += ` AND subject:"Fiction"`
-	}
-	if len(topical) > 0 {
-		query += " AND (" + strings.Join(topical, " OR ") + ")"
-	}
-	params := url.Values{
-		"q":      {query},
-		"fields": {onlineSearchFields},
-		"limit":  {"15"},
+		problem(w, 503, "Hardcover is not configured on this Pagefin server.")
+		return
 	}
 	var payload struct {
-		Docs []onlineBook `json:"docs"`
+		Book *hardcoverBook `json:"books_by_pk"`
 	}
-	if !catalog.readJSON(ctx, openLibraryURL+"/search.json?"+params.Encode(), &payload) || payload.Docs == nil {
-		return nil, false
+	if !catalog.readHardcover(r.Context(), hardcoverBookQuery, map[string]any{"id": id}, &payload) {
+		if saved.Book.Key != "" {
+			jsonResponse(w, 200, saved.Book)
+			return
+		}
+		problem(w, 502, "Could not load the book from Hardcover.")
+		return
 	}
-	var books []onlineBook
-	sourceTitle := catalogMatch(title)
-	titles := map[string]bool{sourceTitle: true}
-	for _, book := range payload.Docs {
-		book.Key = strings.TrimPrefix(book.Key, "/works/")
-		name := catalogMatch(book.Title)
-		if book.Key == id || !openLibraryWork.MatchString(book.Key) || name == "" || titles[name] || (len(sourceTitle) >= 12 && strings.HasPrefix(name, sourceTitle)) {
+	if payload.Book == nil || payload.Book.ID != id || payload.Book.Title == "" {
+		problem(w, 404, "Book not found in Hardcover.")
+		return
+	}
+	record := payload.Book
+	book := record.onlineBook()
+	book.Pages = record.Pages
+	book.Description = record.Description
+	if record.Count == 0 || (record.Count > 0 && record.Rating > 0 && record.Rating <= 5) {
+		book.HardcoverRating = &onlineRating{Average: record.Rating, Count: record.Count}
+	}
+	for _, link := range record.Series {
+		if link.Series.ID > 0 && link.Series.Name != "" {
+			book.Series = append(book.Series, onlineSeriesLink{ID: strconv.Itoa(link.Series.ID), Name: link.Series.Name, Position: link.Position.String()})
+		}
+	}
+	similar, ok := catalog.similarBooks(r.Context(), book, record.SimilarIDs)
+	book.Similar = similar
+	if ok {
+		catalog.saveDetails(book)
+	} else {
+		book.Similar = saved.Book.Similar
+	}
+	jsonResponse(w, 200, book)
+}
+
+func (catalog *onlineCatalog) similarBooks(ctx context.Context, source onlineBook, candidates []int) ([]onlineBook, bool) {
+	ids := make([]int, 0, min(12, len(candidates)))
+	seen := make(map[int]bool)
+	for _, id := range candidates {
+		if id < 1 || strconv.Itoa(id) == source.Key || seen[id] {
 			continue
 		}
-		titles[name] = true
-		books = append(books, book)
+		seen[id] = true
+		ids = append(ids, id)
+		if len(ids) == 12 {
+			break
+		}
+	}
+	if len(ids) == 0 {
+		return nil, true
+	}
+	var payload struct {
+		Books []hardcoverBook `json:"books"`
+	}
+	if !catalog.readHardcover(ctx, hardcoverSummariesQuery, map[string]any{"ids": ids}, &payload) {
+		return nil, false
+	}
+	byID := make(map[int]hardcoverBook, len(payload.Books))
+	for _, book := range payload.Books {
+		byID[book.ID] = book
+	}
+	var books []onlineBook
+	titles := map[string]bool{catalogMatch(source.Title): true}
+	for _, id := range ids {
+		record := byID[id]
+		title := catalogMatch(record.Title)
+		if title == "" || titles[title] {
+			continue
+		}
+		titles[title] = true
+		books = append(books, record.onlineBook())
 		if len(books) == 5 {
 			break
 		}
@@ -149,41 +133,113 @@ func catalogMatch(value string) string {
 	}, value)
 }
 
-func (catalog *onlineCatalog) series(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !openLibrarySeries.MatchString(id) {
-		problem(w, 404, "Series not found.")
-		return
+func (catalog *onlineCatalog) resolveLegacyBook(ctx context.Context, key string) int {
+	const mappingQuery = `query PagefinLegacyBook($ids: [String!]!) {
+		book_mappings(where: {platform_id: {_eq: 3}, external_id: {_in: $ids}, book: {book_status_id: {_eq: 1}}}, limit: 4) {
+			book { id }
+		}
+	}`
+	var mapping struct {
+		Rows []struct {
+			Book struct {
+				ID int `json:"id"`
+			} `json:"book"`
+		} `json:"book_mappings"`
 	}
-	base := openLibraryURL + "/series/" + id
-	result := struct {
-		Name  string       `json:"name"`
-		Books []onlineBook `json:"books"`
-	}{Books: make([]onlineBook, 0)}
-	var seeds struct {
-		Entries []struct {
-			URL     string `json:"url"`
-			Title   string `json:"title"`
-			Picture struct {
-				URL string `json:"url"`
-			} `json:"picture"`
-		} `json:"entries"`
+	if catalog.readHardcover(ctx, mappingQuery, map[string]any{"ids": []string{key, "/works/" + key}}, &mapping) && len(mapping.Rows) > 0 {
+		id := mapping.Rows[0].Book.ID
+		for _, row := range mapping.Rows {
+			if row.Book.ID != id {
+				return 0
+			}
+		}
+		if id > 0 {
+			return id
+		}
 	}
-	if !catalog.readJSON(r.Context(), base+".json", &result) ||
-		!catalog.readJSON(r.Context(), base+"/seeds.json", &seeds) {
-		problem(w, 502, "Could not load the series from Open Library.")
-		return
+	old := catalog.savedDetails(key).Book
+	if old.Title == "" || len(old.Authors) == 0 {
+		return 0
 	}
-	for _, seed := range seeds.Entries {
-		id := strings.TrimPrefix(seed.URL, "/works/")
-		if !openLibraryWork.MatchString(id) || seed.Title == "" {
+	results, ok := catalog.searchHardcover(ctx, old.Title+" "+old.Authors[0], 1)
+	if !ok {
+		return 0
+	}
+	title := catalogMatch(old.Title)
+	author := catalogMatch(old.Authors[0])
+	for _, match := range results.Books {
+		matchesTitle := catalogMatch(match.Title) == title
+		for _, alternate := range match.Aliases {
+			matchesTitle = matchesTitle || catalogMatch(alternate) == title
+		}
+		if !matchesTitle {
 			continue
 		}
-		book := onlineBook{Key: id, Title: seed.Title}
-		if match := seriesCover.FindStringSubmatch(seed.Picture.URL); match != nil {
-			book.Cover, _ = strconv.Atoi(match[1])
+		for _, name := range match.Authors {
+			if catalogMatch(name) == author {
+				id, _ := strconv.Atoi(match.Key)
+				return id
+			}
 		}
-		result.Books = append(result.Books, book)
 	}
+	return 0
+}
+
+type onlineSeriesBook struct {
+	onlineBook
+	Position int `json:"position"`
+}
+
+func (catalog *onlineCatalog) series(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil || id < 1 {
+		problem(w, 404, "Series not found in Hardcover.")
+		return
+	}
+	if catalog.hardcoverToken == "" {
+		problem(w, 503, "Hardcover is not configured on this Pagefin server.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
+	defer cancel()
+	result := struct {
+		Name  string             `json:"name"`
+		Books []onlineSeriesBook `json:"books"`
+	}{Books: make([]onlineSeriesBook, 0)}
+	seen := make(map[int]bool)
+	for offset := 0; ; offset += 100 {
+		var payload struct {
+			Series []struct {
+				Name  string `json:"name"`
+				Books []struct {
+					Book     hardcoverBook `json:"book"`
+					Position json.Number   `json:"position"`
+				} `json:"book_series"`
+			} `json:"series"`
+		}
+		if !catalog.readHardcover(ctx, hardcoverSeriesQuery, map[string]any{"id": id, "offset": offset}, &payload) {
+			problem(w, 502, "Could not load the series from Hardcover.")
+			return
+		}
+		if len(payload.Series) == 0 {
+			problem(w, 404, "Series not found in Hardcover.")
+			return
+		}
+		series := payload.Series[0]
+		result.Name = series.Name
+		for _, entry := range series.Books {
+			book := entry.Book
+			position, err := entry.Position.Float64()
+			if err == nil && position >= 1 && position <= math.MaxInt32 && position == math.Trunc(position) &&
+				book.ID > 0 && book.Title != "" && !seen[book.ID] {
+				seen[book.ID] = true
+				result.Books = append(result.Books, onlineSeriesBook{onlineBook: book.onlineBook(), Position: int(position)})
+			}
+		}
+		if len(series.Books) < 100 {
+			break
+		}
+	}
+	sort.SliceStable(result.Books, func(i, j int) bool { return result.Books[i].Position < result.Books[j].Position })
 	jsonResponse(w, 200, result)
 }

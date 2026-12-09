@@ -5,11 +5,11 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, CircleAlert, Globe2, Ref
 import { api, message } from './api'
 import type { Book } from './api'
 
-export type OnlineBook = { key: string; title: string; author_name?: string[]; first_publish_year?: number; cover_i?: number }
+export type OnlineBook = { key: string; title: string; author_name?: string[]; first_publish_year?: number; cover_url?: string; slug?: string; alternative_titles?: string[] }
 type Rating = { average: number; count?: number }
 export type OnlineBookDetails = OnlineBook & {
-  number_of_pages_median?: number
-  rating?: Rating
+  pages?: number
+  hardcover_rating?: Rating
   description?: string
   series?: { id: string; name: string; position?: string }[]
   similar?: OnlineBook[]
@@ -48,7 +48,7 @@ export async function findOnlineDetails(bookTitle: string, bookAuthor: string | 
   if (query.length < 2) return undefined
   const params = new URLSearchParams({ q: query })
   const results = await api<Results>('/online-search?' + params, 'GET', undefined, signal)
-  const match = results.books.find(result => matchWords(result.title) === title &&
+  const match = results.books.find(result => [result.title, ...(result.alternative_titles ?? [])].some(value => matchWords(value) === title) &&
     result.author_name?.some(name => matchWords(name) === author))
   return match ? api<OnlineBookDetails>(`/online-books/${match.key}`, 'GET', undefined, signal) : undefined
 }
@@ -57,23 +57,23 @@ export function readBookRoute() {
   const [path, query] = window.location.hash.slice(1).split('?', 2)
   const params = new URLSearchParams(query)
   const local = /^\/books\/([a-zA-Z0-9-]{1,80})$/.exec(path)?.[1]
-  const series = /^\/online-series\/(OL[0-9]+L)$/.exec(path)?.[1]
+  const series = /^\/online-series\/([1-9][0-9]*)$/.exec(path)?.[1]
   const fromLocal = series ? /^[a-zA-Z0-9-]{1,80}$/.exec(params.get('local') ?? '')?.[0] : undefined
-  const work = /^\/online-books\/(OL[0-9]+W)$/.exec(path)?.[1] ??
-    (series ? /^OL[0-9]+W$/.exec(params.get('from') ?? '')?.[0] : undefined)
+  const work = /^\/online-books\/([1-9][0-9]*|OL[0-9]+W)$/.exec(path)?.[1] ??
+    (series ? /^(?:[1-9][0-9]*|OL[0-9]+W)$/.exec(params.get('from') ?? '')?.[0] : undefined)
   if (path !== '/search' && !work && !series && !local) return undefined
   const term = (params.get('q') ?? '').trim().slice(0, 160)
   const page = Number(params.get('page'))
   return { work, series, local, fromLocal, term, page: Number.isInteger(page) && page >= 1 && page <= 100 ? page : 1 }
 }
 
-export function OnlineCover({ book, size = 'M', fallback }: { book: OnlineBook; size?: 'S' | 'M' | 'L'; fallback?: ReactNode }) {
+export function OnlineCover({ book, large = false, fallback }: { book: OnlineBook; large?: boolean; fallback?: ReactNode }) {
   const [failed, setFailed] = useState(false)
-  const cover = book.cover_i
-  if (fallback && (!cover || cover <= 0 || failed)) return fallback
-  return <div className={size === 'L' ? 'cover' : 'online-cover'} aria-hidden="true">
+  const cover = book.cover_url
+  if (fallback && (!cover || failed)) return fallback
+  return <div className={large ? 'cover' : 'online-cover'} aria-hidden="true">
     <BookOpen size={24} strokeWidth={1.4} />
-    {cover && cover > 0 && !failed ? <img src={`https://covers.openlibrary.org/b/id/${cover}-${size}.jpg?default=false`} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : null}
+    {cover && !failed ? <img src={cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : null}
   </div>
 }
 
@@ -98,7 +98,7 @@ export function BookSearch({ term, page }: { term: string; page: number }) {
   return <div className="library-content online-page">
     <div className="library-heading">
       <h1>Search online</h1>
-      <p className="muted">Find books by title, author, or ISBN in the Open Library catalog.</p>
+      <p className="muted">Find books by title, author, or ISBN in the Hardcover catalog.</p>
     </div>
     <form className="online-search-form" onSubmit={event => {
       event.preventDefault()
@@ -115,7 +115,7 @@ export function BookSearch({ term, page }: { term: string; page: number }) {
     </form>
     {!submitted ? <div className="library-state"><Globe2 size={29} /><h2>Find your next book</h2><p>Enter a title, author, or ISBN to see results here.</p></div> :
       error ? <div className="library-state" role="alert"><CircleAlert size={28} /><h2>Couldn’t load results</h2><p>{error}</p><button className="button secondary" onClick={() => { setState({}); setRetry(value => value + 1) }}>Try again</button></div> :
-      !results ? <div className="library-state" role="status"><RefreshCw className="spin" size={27} /><h2>Searching Open Library</h2></div> :
+      !results ? <div className="library-state" role="status"><RefreshCw className="spin" size={27} /><h2>Searching Hardcover</h2></div> :
       !results.books.length ? <div className="library-state"><BookOpen size={29} /><h2>No books found</h2><p>Try a shorter title, a different spelling, or an author’s name.</p>{page > 1 && <a className="button secondary" href={onlineSearchURL(term)}>Back to first page</a>}</div> :
       <>
         <p className="book-count" role="status">{results.total.toLocaleString()} {results.total === 1 ? 'result' : 'results'} for “{term}”</p>
@@ -211,15 +211,15 @@ function BookSkeleton({ shape = '' }: { shape?: string }) {
   return <span className={`book-skeleton ${shape}`} aria-hidden="true" />
 }
 
-function BookDetailPage({ title, author, cover, backURL, backLabel, series, facts, actions, synopsis, similar, loading }: {
-  title: ReactNode; author?: ReactNode; cover: ReactNode; backURL: string; backLabel: string; loading: boolean
+function BookDetailPage({ title, author, cover, coverFooter, series, facts, actions, synopsis, similar, loading }: {
+  title: ReactNode; author?: ReactNode; cover: ReactNode; coverFooter?: ReactNode; loading: boolean
   series?: ReactNode; facts?: ReactNode; actions?: ReactNode; synopsis?: ReactNode; similar?: ReactNode
 }) {
   return <div className="library-content online-page">
-    <a className="text-button" href={backURL}><ArrowLeft size={16} /> {backLabel}</a>
+    <a className="text-button" href="#"><ArrowLeft size={16} /> Back to library</a>
     {loading && <span className="book-loading-status" role="status">Loading book details…</span>}
     <article className="online-book-detail" aria-labelledby="online-book-title">
-      {cover}
+      {coverFooter ? <div>{cover}{coverFooter}</div> : cover}
       <div>
         {series}
         <h1 id="online-book-title">{title}</h1>
@@ -255,7 +255,7 @@ export function OnlineBookPage({ work, term, page }: { work: string; term: strin
   }, [work, retry])
 
   if (error) return <div className="library-content online-page">
-    <a className="text-button" href={onlineSearchURL(term, page)}><ArrowLeft size={16} /> Back to search</a>
+    <a className="text-button" href="#"><ArrowLeft size={16} /> Back to library</a>
     <div className="library-state" role="alert">
       <CircleAlert size={28} /><h2>Couldn’t load book details</h2><p>{error}</p>
       <button className="button secondary" onClick={() => { setError(''); setRetry(value => value + 1) }}>Try again</button>
@@ -265,13 +265,13 @@ export function OnlineBookPage({ work, term, page }: { work: string; term: strin
   return <CatalogBookPage book={book} term={term} page={page} loading={!book} />
 }
 
-export function CatalogBookPage({ book, term = '', page = 1, local, fallbackCover, fallbackSynopsis, personalRating, loading = false }: {
+export function CatalogBookPage({ book, term = '', page = 1, local, fallbackCover, coverFooter, fallbackSynopsis, personalRating, loading = false }: {
   book?: OnlineBookDetails; term?: string; page?: number; local?: Book; loading?: boolean
-  fallbackCover?: ReactNode; fallbackSynopsis?: ReactNode; personalRating?: ReactNode
+  fallbackCover?: ReactNode; coverFooter?: ReactNode; fallbackSynopsis?: ReactNode; personalRating?: ReactNode
 }) {
   const title = book?.title ?? local?.title ?? ''
   const author = book?.author_name?.join(', ') || local?.author
-  const pages = book?.number_of_pages_median
+  const pages = book?.pages
   const seriesQuery = new URLSearchParams(onlineSearchQuery(term, page))
   if (book) seriesQuery.set('from', book.key)
   if (local) seriesQuery.set('local', local.id)
@@ -282,9 +282,8 @@ export function CatalogBookPage({ book, term = '', page = 1, local, fallbackCove
   })
 
   return <BookDetailPage title={title || (loading && <BookSkeleton shape="book-skeleton-title" />)}
-    author={author || (loading && <BookSkeleton shape="book-skeleton-author" />)} loading={loading}
-    cover={local?.cover || !book ? fallbackCover ?? <BookSkeleton shape="book-skeleton-cover" /> : <OnlineCover key={book.key} book={book} size="L" fallback={fallbackCover} />}
-    backURL={local ? '#' : onlineSearchURL(term, page)} backLabel={local ? 'Back to library' : 'Back to search'}
+    author={author || (loading && <BookSkeleton shape="book-skeleton-author" />)} loading={loading} coverFooter={coverFooter}
+    cover={local?.cover || !book ? fallbackCover ?? <BookSkeleton shape="book-skeleton-cover" /> : <OnlineCover key={book.key} book={book} large fallback={fallbackCover} />}
     series={book?.series?.length ? <div className="online-series-links">
       {book.series.map(series => <a key={series.id} className="text-button online-series-link" href={`#/online-series/${series.id}?${seriesQuery}`}>
         {series.name}{series.position ? ` #${series.position}` : ''}
@@ -292,13 +291,13 @@ export function CatalogBookPage({ book, term = '', page = 1, local, fallbackCove
     </div> : null}
     facts={<>
       <div><dt>Pages</dt><dd>{pages && pages > 0 ? pages.toLocaleString() : loading ? <BookSkeleton shape="book-skeleton-pages" /> : 'Unavailable'}</dd></div>
-      {loading ? <div><dt>Open Library rating</dt><dd><BookSkeleton shape="book-skeleton-rating" /></dd></div>
-        : <RatingRow source="Open Library rating" rating={book?.rating} />}
+      {loading ? <div><dt>Hardcover rating</dt><dd><BookSkeleton shape="book-skeleton-rating" /></dd></div>
+        : <RatingRow source="Hardcover rating" rating={book?.hardcover_rating} />}
       {personalRating}
     </>}
     actions={!loading && (!local || book) ? <>
       {!local && <a className="button primary" href={`https://annasarchive.io/search?${archiveQuery}`} target="_blank" rel="noopener noreferrer">Search Anna’s Archive <ArrowUpRight size={16} /></a>}
-      {book && <a className="text-button" href={`https://openlibrary.org/works/${book.key}`} target="_blank" rel="noopener noreferrer">View on Open Library <ArrowUpRight size={15} /></a>}
+      {book?.slug && <a className="text-button" href={`https://hardcover.app/books/${encodeURIComponent(book.slug)}`} target="_blank" rel="noopener noreferrer">View on Hardcover <ArrowUpRight size={15} /></a>}
     </> : null}
     synopsis={book?.description?.trim() ? <Markdown skipHtml disallowedElements={['img']}>{book.description.trim()}</Markdown> : fallbackSynopsis ?? (loading ? <div className="book-skeleton-synopsis">
       <BookSkeleton /><BookSkeleton /><BookSkeleton />
@@ -309,14 +308,16 @@ export function CatalogBookPage({ book, term = '', page = 1, local, fallbackCove
   />
 }
 
+type SeriesDetails = { name: string; books: (OnlineBook & { position: number })[] }
+
 export function OnlineSeriesPage({ series, work, fromLocal, term, page }: { series: string; work?: string; fromLocal?: string; term: string; page: number }) {
-  const [result, setResult] = useState<{ name: string; books: OnlineBook[] }>()
+  const [result, setResult] = useState<SeriesDetails>()
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
-    api<{ name: string; books: OnlineBook[] }>(`/online-series/${series}`, 'GET', undefined, controller.signal)
+    api<SeriesDetails>(`/online-series/${series}`, 'GET', undefined, controller.signal)
       .then(value => { if (!controller.signal.aborted) setResult(value) })
       .catch(issue => { if (!controller.signal.aborted) setError(message(issue)) })
     return () => controller.abort()
@@ -331,7 +332,18 @@ export function OnlineSeriesPage({ series, work, fromLocal, term, page }: { seri
     </div> : !result ? <div className="library-state" role="status"><RefreshCw size={27} className="spin" /><h2>Loading series</h2></div> :
       <section className="online-book-section" aria-labelledby="series-heading">
         <h1 id="series-heading">{result.name}</h1>
-        {result.books.length ? <CatalogCards books={result.books} term={term} page={page} /> : <p className="muted">No books listed in this series.</p>}
+        {result.books.length ? <ol className="series-book-list">
+          {result.books.map(book => <li key={book.key}>
+            <a href={`#/online-books/${book.key}${onlineSearchQuery(term, page)}`}>
+              <span className="series-book-number">#{book.position}</span>
+              <OnlineCover book={book} />
+              <div className="series-book-label">
+                <strong>{book.title}</strong>
+                {book.author_name?.length ? <span className="muted">{book.author_name.join(', ')}</span> : null}
+              </div>
+            </a>
+          </li>)}
+        </ol> : <p className="muted">No numbered books listed in this series.</p>}
       </section>}
   </div>
 }

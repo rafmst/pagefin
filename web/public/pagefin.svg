@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-<rect width="128" height="128" rx="26" fill="#204839"/>
-<path d="M64 44c-11-8-25-10-39-5v50c15-4 28-3 39 5 11-8 24-9 39-5V39c-14-5-28-3-39 5Zm0 0v50" fill="none" stroke="#f8e9ba" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M37 53c7-1 13 0 18 2m-18 10c7-1 13 0 18 2m36-14c-7-1-13 0-18 2m18 10c-7-1-13 0-18 2" fill="none" stroke="#f8e9ba" stroke-width="3" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 256 256">
+  <title>Pagefin</title>
+  <rect width="256" height="256" rx="52" fill="#204839"/>
+  <path fill="#f8e9ba" transform="translate(21 24) scale(.84)" d="M25 65c43 0 74 18 92 53v83c-23-28-53-42-92-43Z M139 201v-83c15-39 46-63 92-73v94c-39 12-69 33-92 62Z"/>
 </svg>

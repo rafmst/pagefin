@@ -5,7 +5,7 @@ import { api, message } from './api'
 import type { Profile } from './api'
 
 export function Brand() {
-  return <div className="brand"><span className="brand-mark"><BookOpen size={22} strokeWidth={1.7} /></span><span>pagefin<span className="brand-dot">.</span></span></div>
+  return <div className="brand"><img className="brand-mark" src="/pagefin.svg" alt="" /><span>pagefin<span className="brand-dot">.</span></span></div>
 }
 
 export function ShelfArt() {

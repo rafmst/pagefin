@@ -1,4 +1,4 @@
-const CACHE = 'pagefin-offline-v1';
+const CACHE = 'pagefin-offline-v5';
 const OFFLINE = '/offline.html';
 
 self.addEventListener('install', event => {

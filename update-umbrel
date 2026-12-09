@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+[[ $# -le 1 ]] || { printf 'Usage: %s [user@umbrel-host]\n' "$0" >&2; exit 2; }
+destination=${1:-${PAGEFIN_UMBREL_SSH:-umbrel@server.long-shiner.ts.net}}
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+staging=$(mktemp -d)
+ssh_options=(-F /dev/null -o StrictHostKeyChecking=yes)
+control_socket=${PAGEFIN_UMBREL_SSH_SOCKET:-$staging/ssh}
+if [[ $destination == umbrel@server.long-shiner.ts.net && -z ${PAGEFIN_UMBREL_SSH_SOCKET:-} && -S /tmp/pagefin-umbrel-ssh ]]; then
+    control_socket=/tmp/pagefin-umbrel-ssh
+fi
+ssh_options+=(-S "$control_socket" -o ControlMaster=auto -o ControlPersist=60)
+trap 'rm -rf -- "$staging"' EXIT
+
+revision=$(git -C "$source_dir" rev-parse HEAD)
+printf 'Deploying committed Pagefin source %s to %s.\n' "${revision:0:12}" "$destination"
+mkdir "$staging/source"
+git -C "$source_dir" archive "$revision" | tar -x -C "$staging/source"
+install -D -m 755 "$source_dir/scripts/update-umbrel" "$staging/source/scripts/update-umbrel"
+
+remote_stage=$(tar -C "$staging/source" -cf - . | ssh "${ssh_options[@]}" -- "$destination" '
+    set -eu
+    cd "$HOME"
+    stage=$(mktemp -d .pagefin-update.XXXXXXXX)
+    if ! tar -xf - -C "$stage"; then
+        rm -rf -- "$stage"
+        exit 1
+    fi
+    printf "%s\n" "$stage"
+')
+[[ $remote_stage =~ ^\.pagefin-update\.[a-zA-Z0-9]+$ ]] || {
+    printf 'Unexpected staging directory returned by Umbrel.\n' >&2
+    exit 1
+}
+
+ssh -t "${ssh_options[@]}" -- "$destination" "
+    set -eu
+    cd \"\$HOME\"
+    trap 'rm -rf -- \"$remote_stage\"' EXIT
+    sudo './$remote_stage/scripts/update-umbrel'
+"

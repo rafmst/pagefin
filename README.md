@@ -28,7 +28,13 @@ On the Umbrel server, run these commands from a checkout of this repository. The
 sudo ./scripts/install-umbrel
 ```
 
-When a new commit is available on the checkout's upstream branch, update Pagefin with this command.
+From your local project root, deploy the current Git commit over SSH. Enter your Umbrel sudo password when prompted. The command defaults to the configured Pagefin server and accepts a different `user@host` as its first argument.
+
+```sh
+./update-umbrel
+```
+
+If you're already on Umbrel, you can update from the server's checkout.
 
 ```sh
 git pull --ff-only && sudo ./scripts/update-umbrel

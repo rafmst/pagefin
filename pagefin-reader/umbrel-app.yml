@@ -2,6 +2,7 @@ manifestVersion: 1.1
 id: pagefin-reader
 category: media
 name: Pagefin
+icon: https://raw.githubusercontent.com/rafmst/pagefin/main/pagefin-reader/icon.svg
 version: "0.1.0"
 tagline: Your Jellyfin books, with a bookmark of your own
 description: >-

@@ -19,3 +19,19 @@ Pagefin uses Hardcover for online search, book details, ratings, series and reco
 ## Technology
 
 Pagefin uses Go for the backend and React, TypeScript, and CSS for the frontend. Vite builds the web app, and EPUB.js and PDF.js power the reader.
+
+## Umbrel
+
+On the Umbrel server, run these commands from a checkout of this repository. The installer registers the Pagefin community store, builds the image, and serves it to Umbrel through a temporary registry on `127.0.0.1:5500`. After installation, open Pagefin from the Umbrel dashboard.
+
+```sh
+sudo ./scripts/install-umbrel
+```
+
+When a new commit is available on the checkout's upstream branch, update Pagefin with this command.
+
+```sh
+git pull --ff-only && sudo ./scripts/update-umbrel
+```
+
+The updater builds the new image before restarting Pagefin through Umbrel. If Pagefin has saved a database, the updater copies it to a private `pagefin-backups` directory beside the source checkout. It then checks that the new container responds and uses the existing data mount.

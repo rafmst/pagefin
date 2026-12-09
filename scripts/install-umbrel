@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+store_url=https://github.com/rafmst/pagefin.git
+app_id=pagefin-reader
+
+if [[ $EUID -ne 0 ]]; then
+    printf 'Run this command with sudo on the Umbrel server.\n' >&2
+    exit 1
+fi
+
+repositories=$(umbreld client appStore.repositories.query)
+if [[ $repositories != *"\"$store_url\""* && $repositories != *"'$store_url'"* ]]; then
+    umbreld client appStore.addRepository.mutate --url "$store_url"
+fi
+
+# Umbrel pulls every image during installation, including locally built images.
+registry_address=127.0.0.1:5500
+image="$registry_address/pagefin:0.1.0"
+store_root="${UMBREL_DATA_DIR:-/home/umbrel/umbrel}/app-stores"
+shopt -s nullglob
+templates=("$store_root"/rafmst-pagefin-github-*/"$app_id"/docker-compose.yml)
+[[ ${#templates[@]} -eq 1 ]] || { echo "Could not locate Pagefin's app store template." >&2; exit 1; }
+template=${templates[0]}
+original=$(cat "$template")
+grep -qx '    image: pagefin:0.1.0' "$template" || { echo "Unexpected Pagefin app store template." >&2; exit 1; }
+
+docker build --tag "$image" "$source_dir"
+registry=$(docker run --detach --rm --publish "$registry_address:5000" registry:3)
+template_changed=false
+cleanup() {
+    if [[ $template_changed == true ]] && grep -Fqx "    image: $image" "$template"; then
+        printf '%s\n' "$original" > "$template"
+    fi
+    docker stop "$registry" >/dev/null
+}
+trap cleanup EXIT
+for ((attempt=0; attempt<20; attempt++)); do
+    if curl --fail --silent --max-time 1 "http://$registry_address/v2/" >/dev/null; then
+        break
+    fi
+    sleep 1
+done
+docker push "$image"
+template_changed=true
+printf '%s\n' "${original/    image: pagefin:0.1.0/    image: $image}" > "$template"
+umbreld client apps.install.mutate --appId "$app_id"

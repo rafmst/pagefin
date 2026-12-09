@@ -32,6 +32,17 @@ function ProgressBar({ progress }: { progress: Progress }) {
   return <div className="progress" role="progressbar" aria-label="Reading progress" aria-valuenow={progress.percent} title={`${progress.percent}%`}><span style={{ width: progress.percent + '%' }} /></div>
 }
 
+function BookGrid({ books, progress }: { books: Book[]; progress: Record<string, Progress> }) {
+  return <div className="book-grid">
+    {books.map(book => <a className="book-card" key={book.id} href={localBookURL(book.id)}>
+      <div className="book-cover-wrap"><Cover book={book} />{progress[book.id]?.status === 'read' && <span className="read-badge" title="Read"><Check size={15} /></span>}</div>
+      <strong>{book.title}</strong><span>{book.author || book.format?.toUpperCase()}</span>
+      {Boolean(progress[book.id]?.rating) && <span className="book-rating"><Star size={13} fill="currentColor" /> {progress[book.id].rating}/5</span>}
+      {progress[book.id]?.status === 'reading' && <ProgressBar progress={progress[book.id]} />}
+    </a>)}
+  </div>
+}
+
 function UpdateProgress({ book, progress, onClose, onSave }: {
   book: Book; progress: Progress; onClose: () => void; onSave: (value: Progress) => Promise<void>
 }) {
@@ -93,6 +104,11 @@ function LibraryHeader({ serverName, onRefresh, busy, children }: {
 }
 
 const readingStatuses = { unread: 'Unread', reading: 'Reading', read: 'Read' } as const
+const libraryGroups = [
+  { status: 'reading', title: 'Reading' },
+  { status: 'unread', title: 'To read' },
+  { status: 'read', title: 'Read' },
+] as const
 
 function ReadingStatusMenu({ status, disabled, onChange }: {
   status: ReadingStatus; disabled: boolean; onChange: (status: ReadingStatus) => void
@@ -300,8 +316,12 @@ export function Library({ user, onUser, onLogout }: { user: Profile; onUser: (us
   const counts = { all: books.length, reading: books.filter(book => progress[book.id]?.status === 'reading').length, read: books.filter(book => progress[book.id]?.status === 'read').length }
   const visible = useMemo(() => {
     return books.filter(book => shelf === 'all' || progress[book.id]?.status === shelf)
-      .sort((a, b) => sort === 'recent' ? (b.added ?? '').localeCompare(a.added ?? '') || a.title.localeCompare(b.title) :
-        sort === 'author' ? (a.author ?? '\uffff').localeCompare(b.author ?? '\uffff') || a.title.localeCompare(b.title) : a.title.localeCompare(b.title))
+      .sort((a, b) => {
+        const byTitle = a.title.localeCompare(b.title)
+        if (sort === 'recent') return (b.added ?? '').localeCompare(a.added ?? '') || byTitle
+        if (sort === 'author') return (a.author ?? '\uffff').localeCompare(b.author ?? '\uffff') || byTitle
+        return byTitle
+      })
   }, [books, progress, shelf, sort])
   const inProgress = books.filter(book => progress[book.id]?.status === 'reading').sort((a, b) => (progress[b.id]?.updated ?? '').localeCompare(progress[a.id]?.updated ?? ''))
 
@@ -350,14 +370,14 @@ export function Library({ user, onUser, onLogout }: { user: Profile; onUser: (us
         {busy ? <div className="library-state" role="status"><RefreshCw className="spin" size={27} /><h2>Loading your library</h2></div> :
           error ? <div className="library-state" role="alert"><CircleAlert size={28} /><h2>Couldn’t load your library</h2><p>{error}</p><button className="button secondary" onClick={() => setRefresh(value => value + 1)}>Try again</button></div> :
           !visible.length ? <div className="library-state"><BookOpen size={30} /><h2>{shelf === 'all' ? 'Your shelves are empty' : 'No books on this shelf'}</h2><p>{shelf === 'all' ? 'Add books to Jellyfin and make sure the connected account can access them.' : 'Your books will appear here as you update their reading status.'}</p></div> :
-          <><p className="book-count">{visible.length} {visible.length === 1 ? 'book' : 'books'}</p><div className="book-grid">
-            {visible.map(book => <a className="book-card" key={book.id} href={localBookURL(book.id)}>
-              <div className="book-cover-wrap"><Cover book={book} />{progress[book.id]?.status === 'read' && <span className="read-badge" title="Read"><Check size={15} /></span>}</div>
-              <strong>{book.title}</strong><span>{book.author || book.format?.toUpperCase()}</span>
-              {Boolean(progress[book.id]?.rating) && <span className="book-rating"><Star size={13} fill="currentColor" /> {progress[book.id].rating}/5</span>}
-              {progress[book.id]?.status === 'reading' && <ProgressBar progress={progress[book.id]} />}
-            </a>)}
-          </div></>}
+          <><p className="book-count">{visible.length} {visible.length === 1 ? 'book' : 'books'}</p>{shelf === 'all' ? libraryGroups.map(({ status, title }) => {
+            const group = visible.filter(book => (progress[book.id]?.status ?? 'unread') === status)
+            if (!group.length) return null
+            return <section className="library-book-section" key={status} aria-labelledby={`library-section-${status}`}>
+              <h2 id={`library-section-${status}`}>{title}</h2>
+              <BookGrid books={group} progress={progress} />
+            </section>
+          }) : <BookGrid books={visible} progress={progress} />}</>}
       </div>}
     </main>
     {editingProgress && <UpdateProgress book={editingProgress} progress={progress[editingProgress.id] ?? initialProgress}

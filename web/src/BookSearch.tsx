@@ -152,12 +152,12 @@ export function RatingRow({ source, rating, onEdit, disabled }: {
 }) {
   const count = rating?.count
   const score = rating && count !== 0 ? <>
-    <RatingStars value={rating.average} />
+    <RatingStars value={rating.average} size={onEdit ? 17 : 14} />
     <span>{onEdit ? rating.average : rating.average.toFixed(1)} / 5</span>
     {count !== undefined && <span className="online-rating-count">({count.toLocaleString()} {count === 1 ? 'rating' : 'ratings'})</span>}
   </> : null
 
-  return <div><dt>{source}</dt><dd className="online-rating">
+  return <div className={onEdit ? undefined : 'hardcover-rating'}><dt>{source}</dt><dd className="online-rating">
     {onEdit ? <button type="button" className={score ? 'online-rating personal-rating-score' : 'text-button personal-rating-prompt'}
       aria-haspopup="dialog" aria-label={score ? `Edit your rating, ${rating?.average} out of 5` : undefined}
       disabled={disabled} onClick={onEdit}>{score || 'Rate now'}</button> :
@@ -295,7 +295,7 @@ export function CatalogBookPage({ book, term = '', page = 1, local, fallbackCove
     </div> : null}
     facts={<>
       <div><dt>Pages</dt><dd>{pages && pages > 0 ? pages.toLocaleString() : loading ? <BookSkeleton shape="book-skeleton-pages" /> : 'Unavailable'}</dd></div>
-      {loading ? <div><dt>Hardcover rating</dt><dd><BookSkeleton shape="book-skeleton-rating" /></dd></div>
+      {loading ? <div className="hardcover-rating"><dt>Hardcover rating</dt><dd><BookSkeleton shape="book-skeleton-rating" /></dd></div>
         : <RatingRow source="Hardcover rating" rating={book?.hardcover_rating} />}
       {personalRating}
     </>}

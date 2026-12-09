@@ -140,16 +140,20 @@ export function BookSearch({ term, page }: { term: string; page: number }) {
   </div>
 }
 
+export function RatingStars({ value, size = 17 }: { value: number; size?: number }) {
+  return <span className="online-stars" aria-hidden="true">{[0, 1, 2, 3, 4].map(index => <span key={index}>
+      <Star size={size} />
+      <span style={{ width: `${Math.min(1, Math.max(0, value - index)) * 100}%` }}><Star size={size} fill="currentColor" /></span>
+    </span>)}</span>
+}
+
 export function RatingRow({ source, rating, onEdit, disabled }: {
   source: string; rating?: Rating; onEdit?: () => void; disabled?: boolean
 }) {
   const count = rating?.count
   const score = rating && count !== 0 ? <>
-    <span className="online-stars" aria-hidden="true">{[0, 1, 2, 3, 4].map(index => <span key={index}>
-      <Star size={17} />
-      <span style={{ width: `${Math.min(1, Math.max(0, rating.average - index)) * 100}%` }}><Star size={17} fill="currentColor" /></span>
-    </span>)}</span>
-    <span>{rating.average.toFixed(1)} / 5</span>
+    <RatingStars value={rating.average} />
+    <span>{onEdit ? rating.average : rating.average.toFixed(1)} / 5</span>
     {count !== undefined && <span className="online-rating-count">({count.toLocaleString()} {count === 1 ? 'rating' : 'ratings'})</span>}
   </> : null
 

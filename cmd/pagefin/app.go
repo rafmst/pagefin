@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"math"
 	"mime"
 	"net/http"
 	"regexp"
@@ -420,13 +421,14 @@ func (a *application) putProgress(w http.ResponseWriter, r *http.Request, key st
 func (a *application) putRating(w http.ResponseWriter, r *http.Request, key string, _ account, c connection) {
 	id := r.PathValue("id")
 	var input struct {
-		Rating *int `json:"rating"`
+		Rating *float64 `json:"rating"`
 	}
 	if !parse(w, r, &input) {
 		return
 	}
-	if !itemID.MatchString(id) || input.Rating == nil || *input.Rating < 0 || *input.Rating > 5 {
-		problem(w, 400, "Choose a rating from 1 to 5 stars, or clear your rating.")
+	if !itemID.MatchString(id) || input.Rating == nil || *input.Rating < 0 || *input.Rating > 5 ||
+		math.Trunc(*input.Rating*4) != *input.Rating*4 {
+		problem(w, 400, "Choose a rating from 0.25 to 5 stars in quarter-star steps, or clear your rating.")
 		return
 	}
 	a.mu.Lock()

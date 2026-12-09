@@ -81,6 +81,11 @@ func TestHouseholdReadingProgress(t *testing.T) {
 		t.Fatal(got)
 	}
 	call(alice, "PUT", "/api/progress/book-1", map[string]any{"status": "reading", "percent": 42, "position": "epubcfi(/6/2)"}, 200)
+	call(alice, "PUT", "/api/ratings/book-1", map[string]float64{"rating": 4.7}, 400)
+	if got := call(alice, "PUT", "/api/ratings/book-1", map[string]float64{"rating": 0.25}, 200); !strings.Contains(got, `"rating":0.25`) {
+		t.Fatal(got)
+	}
+	call(alice, "PUT", "/api/ratings/book-1", map[string]float64{"rating": 4.75}, 200)
 	var invite map[string]string
 	json.Unmarshal([]byte(call(alice, "POST", "/api/invites", nil, 201)), &invite)
 	registration := map[string]string{"username": "Bob", "password": "another long password", "invite": invite["code"]}
@@ -103,7 +108,7 @@ func TestHouseholdReadingProgress(t *testing.T) {
 				u.ReaderPreferences.Mode != "dark" || u.ReaderPreferences.Zoom != 125 {
 				t.Fatal("reader preferences did not persist")
 			}
-			if u.Progress["shelf-1:book-1"].Percent != 42 || u.Progress["shelf-1:book-1"].Rating != 4 {
+			if u.Progress["shelf-1:book-1"].Percent != 42 || u.Progress["shelf-1:book-1"].Rating != 4.75 {
 				t.Fatal("bookmark or rating did not persist")
 			}
 			return

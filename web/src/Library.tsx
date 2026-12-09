@@ -6,7 +6,7 @@ import type { Book, Profile, Progress, ReadingStatus } from './api'
 import { Brand, ServerFields } from './Entry'
 import { BookOverview } from './BookOverview'
 import { Cover } from './Cover'
-import { BookSearch, CatalogBookPage, findOnlineDetails, localBookURL, OnlineBookPage, OnlineSeriesPage, RatingRow, readBookRoute } from './BookSearch'
+import { BookSearch, CatalogBookPage, findOnlineDetails, localBookURL, OnlineBookPage, OnlineSeriesPage, RatingRow, RatingStars, readBookRoute } from './BookSearch'
 import type { OnlineBookDetails } from './BookSearch'
 import { LibrarySearch } from './LibrarySearch'
 
@@ -134,6 +134,7 @@ function LocalBookPage({ book, progress, onRead, onSave, onRate, onEditProgress,
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
   const [ratingOpen, setRatingOpen] = useState(false)
+  const [draftRating, setDraftRating] = useState(0)
   const [catalogResult, setCatalogResult] = useState<{ title: string; author?: string; book?: OnlineBookDetails }>()
   const { title, author } = book
   const result = catalogResult?.title === title && catalogResult.author === author ? catalogResult : undefined
@@ -189,17 +190,26 @@ function LocalBookPage({ book, progress, onRead, onSave, onRate, onEditProgress,
       </div>}
       fallbackSynopsis={book.overview?.trim() ? <BookOverview overview={book.overview} /> : null}
       personalRating={<RatingRow source="Your rating" rating={progress.rating ? { average: progress.rating } : undefined}
-        disabled={working} onEdit={() => { setError(''); setRatingOpen(true) }} />} />
+        disabled={working} onEdit={() => { setError(''); setDraftRating(progress.rating ?? 0); setRatingOpen(true) }} />} />
     {ratingOpen && <Modal title="Your rating" onClose={() => { if (!working) setRatingOpen(false) }}>
       <h2>Your rating</h2>
       <p className="muted">{book.title}</p>
-      <div className="rating-stars" role="group" aria-label="Your rating">
-        {[1, 2, 3, 4, 5].map(star => <button key={star} type="button" className="icon-btn rating-star"
-          aria-label={`Rate ${star} out of 5`} aria-pressed={progress.rating === star} disabled={working} onClick={() => void rate(star)}>
-          <Star size={23} fill={(progress.rating ?? 0) >= star ? 'currentColor' : 'none'} />
-        </button>)}
-        {Boolean(progress.rating) && <button className="text-button" type="button" disabled={working} onClick={() => void rate(0)}>Clear rating</button>}
-      </div>
+      <form className="personal-rating-editor" onSubmit={event => {
+        event.preventDefault()
+        if (draftRating > 0 && !working) void rate(draftRating)
+      }}>
+        <label className="field">
+          <span>Stars <output>{draftRating > 0 ? `${draftRating} / 5` : 'Choose a rating'}</output></span>
+          <RatingStars value={draftRating} size={23} />
+          <input type="range" aria-label="Stars" aria-valuetext={draftRating ? `${draftRating} out of 5 stars` : 'No rating selected'}
+            min={0} max={5} step={0.25} value={draftRating} disabled={working}
+            onChange={event => setDraftRating(event.currentTarget.valueAsNumber)} />
+        </label>
+        <div className="button-row">
+          <button className="button primary" disabled={working || draftRating === 0}>Save rating</button>
+          {Boolean(progress.rating) && <button className="text-button" type="button" disabled={working} onClick={() => void rate(0)}>Clear rating</button>}
+        </div>
+      </form>
       {error && <p className="error" role="alert">{error}</p>}
     </Modal>}
   </>

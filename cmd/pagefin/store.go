@@ -15,7 +15,7 @@ import (
 )
 
 type progress struct {
-	Rating     int       `json:"rating,omitempty"`
+	Rating     float64   `json:"rating,omitempty"`
 	Status     string    `json:"status"`
 	Percent    int       `json:"percent"`
 	PagesRead  int       `json:"pagesRead,omitempty"`

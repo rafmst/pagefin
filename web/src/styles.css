@@ -283,9 +283,7 @@ select { appearance: none; padding: 9px 0; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
-.rating-stars { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
-.rating-star, .book-card > .book-rating { color: #966322; }
-.rating-stars .text-button { margin-left: 9px; }
+.book-card > .book-rating { color: #966322; }
 .book-rating { display: inline-flex; gap: 4px; align-items: center; }
 .online-search-input { width: 100%; max-width: none; }
 
@@ -486,3 +484,7 @@ select { appearance: none; padding: 9px 0; cursor: pointer; }
 .series-book-number { color: var(--forest); font-size: .84rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .series-book-label { display: grid; gap: 4px; overflow-wrap: anywhere; }
 .series-book-label .muted { font-size: .82rem; }
+
+.personal-rating-editor { display: grid; gap: 12px; max-width: 320px; }
+.personal-rating-editor output { font-variant-numeric: tabular-nums; color: var(--forest); }
+.personal-rating-editor input[type="range"] { width: 100%; accent-color: var(--forest); }

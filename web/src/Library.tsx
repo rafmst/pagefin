@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, BookOpen, Bookmark, Check, ChevronDown, CircleAlert, Copy, Globe2, LibraryBig, LogOut, Pencil, RefreshCw, Settings, Star, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, BookOpen, Bookmark, Check, ChevronDown, CircleAlert, Copy, Globe2, LibraryBig, LogOut, Pencil, RefreshCw, Settings, Star, X } from 'lucide-react'
 import { api, bookURL, initialProgress, message } from './api'
 import type { Book, Profile, Progress, ReadingStatus } from './api'
 import { Brand, ServerFields } from './Entry'
@@ -323,7 +323,6 @@ export function Library({ user, onUser, onLogout }: { user: Profile; onUser: (us
         return byTitle
       })
   }, [books, progress, shelf, sort])
-  const inProgress = books.filter(book => progress[book.id]?.status === 'reading').sort((a, b) => (progress[b.id]?.updated ?? '').localeCompare(progress[a.id]?.updated ?? ''))
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -350,19 +349,6 @@ export function Library({ user, onUser, onLogout }: { user: Profile; onUser: (us
           </div>
         </div> : <div className="library-content">
         <div className="library-heading"><div><h1>{sections.find(section => section.id === shelf)?.title}</h1><p className="muted">{shelf === 'all' ? 'Browse and read books from Jellyfin.' : shelf === 'reading' ? 'Pick up where you left off.' : 'The books you’ve marked as read.'}</p></div></div>
-        {!busy && !error && shelf === 'all' && inProgress.length > 0 && <section className="resume-section" aria-labelledby="resume-heading">
-          <h2 id="resume-heading">Continue reading</h2>
-          {inProgress.map(book => <article className="resume-card" key={book.id}>
-            <div className="resume-cover"><Cover book={book} /></div>
-            <div><h3>{book.title}</h3><p>{progress[book.id].totalPages
-              ? `${progress[book.id].pagesRead ?? 0} of ${progress[book.id].totalPages} pages read`
-              : `${progress[book.id].percent}% read`}</p></div>
-            <div className="resume-actions">
-              <button className="button secondary" aria-label={`Update progress for ${book.title}`} onClick={() => setEditingProgress(book)}>Update progress</button>
-              <button className="button light" aria-label={`Continue reading ${book.title}`} onClick={() => book.format === 'epub' || book.format === 'pdf' ? setReading(book) : window.location.hash = localBookURL(book.id)}>Continue <ArrowRight size={17} /></button>
-            </div>
-          </article>)}
-        </section>}
         <div className="library-tools">
           <LibrarySearch books={books} query={search} onQuery={setSearch} />
           <label className="select-wrap"><select aria-label="Sort books" value={sort} onChange={event => setSort(event.currentTarget.value)}><option value="title">Title A–Z</option><option value="author">Author A–Z</option><option value="recent">Recently added</option></select><ChevronDown size={16} /></label>
@@ -373,7 +359,7 @@ export function Library({ user, onUser, onLogout }: { user: Profile; onUser: (us
           <><p className="book-count">{visible.length} {visible.length === 1 ? 'book' : 'books'}</p>{shelf === 'all' ? libraryGroups.map(({ status, title }) => {
             const group = visible.filter(book => (progress[book.id]?.status ?? 'unread') === status)
             if (!group.length) return null
-            return <section className="library-book-section" key={status} aria-labelledby={`library-section-${status}`}>
+            return <section className="library-book-section" data-status={status} key={status} aria-labelledby={`library-section-${status}`}>
               <h2 id={`library-section-${status}`}>{title}</h2>
               <BookGrid books={group} progress={progress} />
             </section>

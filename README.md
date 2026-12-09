@@ -1,6 +1,29 @@
+<p align="center">
+  <img src="web/public/icons/pagefin-192.png" width="80" height="80" alt="Pagefin icon">
+</p>
+
 # Pagefin
 
-Pagefin is an installable React and TypeScript web app for Jellyfin book libraries. Enter your Jellyfin server URL and credentials to browse, download, and open EPUB or PDF books. All formats supplied by Jellyfin can be downloaded. The Read badge comes from Jellyfin's played state. **Mark as read** and **Mark as unread** update that state on Jellyfin. The reader starts at the beginning every time.
+Pagefin is an installable book catalog and reader for Jellyfin. It runs as a static React and TypeScript PWA and connects directly to your Jellyfin server.
+
+## Screenshots
+
+The screenshots use a sample library.
+
+![Pagefin’s table view with book covers, library filters, and read status](docs/pagefin-library.png)
+
+![Pagefin’s cover grid showing the same sample library](docs/pagefin-cover-grid.png)
+
+<img src="docs/pagefin-book-details.png" width="320" alt="Pagefin book details on a phone, with Read, Download, and Mark as read buttons">
+
+## Features
+
+- Browse books in a cover grid or a table with Normal, Spacious, and Compact row sizes.
+- Search by title or author, and filter by read status, author, or genre.
+- Open a book’s detail page for its description, publication details, genres, community rating, and ISBN when Jellyfin supplies them.
+- Download the original file or read EPUB and PDF books in the app. Adjust EPUB fonts, PDF zoom, and the reader’s Light, Sepia, or Dark mode.
+- See chapter progress and whole-book percentage while reading. PDFs show chapter progress when chapter bookmarks are available.
+- Mark books as read or unread through Jellyfin’s played state. Pagefin saves reader preferences in the browser. Reading positions reset each time a book opens.
 
 ## Run locally
 
@@ -12,6 +35,8 @@ npm ci
 npm run dev
 ```
 
+Open the local URL printed by Vite and enter your Jellyfin server URL, username, and password. Include the server’s base path if it has one.
+
 ## Build and install
 
 ```sh
@@ -20,8 +45,12 @@ npm run build
 npm run preview
 ```
 
-Deploy the contents of `web/dist` to a static HTTPS host. Use your browser's install action or Add to Home Screen. The service worker caches the app shell. Browsing and opening books require access to Jellyfin. Downloaded files are saved through the browser.
+Deploy the contents of `web/dist` to a static HTTPS host. Then use your browser’s install action or **Add to Home Screen**. The service worker caches the app shell. Browsing and in-app reading require access to Jellyfin, and downloads are saved through the browser.
 
-Pagefin connects directly to Jellyfin from the browser. Use an HTTPS Jellyfin URL with an HTTPS deployment and include any configured base path. If your Jellyfin reverse proxy restricts cross-origin requests, allow the Pagefin origin and the `Authorization` and `Content-Type` request headers. Serving Pagefin on the same origin as Jellyfin also works if their routes are configured separately. The Jellyfin account needs permission to download media for both downloads and in-app reading.
+## Jellyfin connection
 
-The browser keeps the access token in session storage. Pagefin does not store the password or persist reading positions.
+- Use an HTTPS Jellyfin URL when Pagefin is deployed over HTTPS.
+- If a reverse proxy restricts cross-origin requests, allow the Pagefin origin and the `Authorization` and `Content-Type` request headers. You can also serve Pagefin on the same origin as Jellyfin if their routes are configured separately.
+- Enable the Jellyfin account’s media download permission for downloads and in-app reading.
+
+Pagefin keeps the access token in browser session storage. The password is sent to Jellyfin during sign-in and is never stored by Pagefin.

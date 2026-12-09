@@ -389,6 +389,7 @@ select { appearance: none; padding: 9px 0; cursor: pointer; }
 .online-stars svg { display: block; max-width: none; }
 .online-book-section { margin-top: 32px; }
 .online-book-section h1, .online-book-section h2 { margin-bottom: 12px; }
+.online-synopsis-box { max-width: 80ch; padding: clamp(14px, 3vw, 22px); border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .online-synopsis-preview[data-expanded="false"] { max-height: 12rem; overflow: clip; }
 .online-synopsis-toggle { margin-top: 8px; text-decoration: underline; text-underline-offset: 3px; }
 .online-synopsis { max-width: 76ch; line-height: 1.75; overflow-wrap: anywhere; }

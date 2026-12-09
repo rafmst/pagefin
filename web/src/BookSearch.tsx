@@ -230,7 +230,9 @@ function BookDetailPage({ title, author, cover, backURL, backLabel, series, fact
     </article>
     <section className="online-book-section" aria-labelledby="synopsis-heading">
       <h2 id="synopsis-heading">Synopsis</h2>
-      <Synopsis>{synopsis || <p>No synopsis available.</p>}</Synopsis>
+      <div className="online-synopsis-box">
+        <Synopsis>{synopsis || <p>No synopsis available.</p>}</Synopsis>
+      </div>
     </section>
     {similar && <section className="online-book-section" aria-labelledby="similar-heading">
       <h2 id="similar-heading">Similar books</h2>

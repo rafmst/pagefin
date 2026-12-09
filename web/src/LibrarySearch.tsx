@@ -2,12 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { api, message } from './api'
 import type { Book } from './api'
-import { onlineSearchURL } from './BookSearch'
+import { localBookURL, onlineSearchURL } from './BookSearch'
 import type { OnlineBook, Results } from './BookSearch'
-
-export function localBookURL(id: string) {
-  return `#/books/${encodeURIComponent(id)}`
-}
 
 export function LibrarySearch({ books, query, onQuery }: { books: Book[]; query: string; onQuery: (value: string) => void }) {
   const [open, setOpen] = useState(false)

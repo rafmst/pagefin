@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, List, SlidersHorizontal } from 'lucide-react'
 import { bookURL, message } from './api'
 import type { Book, Progress } from './api'
-import { applyEpubPreferences, readPreferences, ReaderSettings, registerEpubModes, storePreferences } from './ReaderSettings'
+import { applyEpubPreferences, readPreferences, ReaderSettings, registerEpubModes, restorePreferences, savePreferences } from './ReaderSettings'
 import type { Preferences } from './ReaderSettings'
 
 type Controls = { previous: () => void; next: () => void }
@@ -36,11 +36,23 @@ export default function Reader({ book, saved, owner, onSave, onClose }: {
   controls.current ??= { previous: () => {}, next: () => {} }
   saveRef.current = onSave
 
+  useEffect(() => {
+    const controller = new AbortController()
+    const initialPreferences = preferencesRef.current
+    void restorePreferences(owner, controller.signal).then(value => {
+      if (!value || controller.signal.aborted || preferencesRef.current !== initialPreferences) return
+      preferencesRef.current = value
+      setPreferences(value)
+      applyPreferences.current(value, initialPreferences)
+    }).catch(() => {})
+    return () => controller.abort()
+  }, [owner])
+
   function changePreferences(value: Preferences) {
     const previous = preferencesRef.current
     preferencesRef.current = value
     setPreferences(value)
-    storePreferences(owner, value)
+    savePreferences(owner, value)
     applyPreferences.current(value, previous)
   }
 

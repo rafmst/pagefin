@@ -314,6 +314,48 @@ func (a *application) listProgress(w http.ResponseWriter, _ *http.Request, _ str
 	jsonResponse(w, 200, result)
 }
 
+func (a *application) getReaderPreferences(w http.ResponseWriter, _ *http.Request, _ string, user account, _ connection) {
+	jsonResponse(w, http.StatusOK, user.ReaderPreferences)
+}
+
+func (a *application) putReaderPreferences(w http.ResponseWriter, r *http.Request, key string, user account, _ connection) {
+	var input struct {
+		Username string `json:"username"`
+		readerPreferences
+	}
+	if !parse(w, r, &input) {
+		return
+	}
+	if input.Username != user.Name {
+		problem(w, http.StatusConflict, "The active Pagefin account changed.")
+		return
+	}
+	preferences := input.readerPreferences
+	switch preferences.Font {
+	case "literata", "bookerly", "baskerville", "lora", "merriweather", "newsreader", "crimson", "atkinson", "inter", "mono":
+	default:
+		problem(w, http.StatusBadRequest, "Invalid reader font.")
+		return
+	}
+	if preferences.Size < 12 || preferences.Size > 32 || preferences.Zoom < 75 || preferences.Zoom > 200 ||
+		(preferences.Mode != "light" && preferences.Mode != "sepia" && preferences.Mode != "dark") {
+		problem(w, http.StatusBadRequest, "Invalid reader settings.")
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.update(func(db *database) error {
+		user := db.Users[key]
+		user.ReaderPreferences = &preferences
+		db.Users[key] = user
+		return nil
+	}); err != nil {
+		a.writeFailed(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 var itemID = regexp.MustCompile(`^[a-zA-Z0-9-]{1,80}$`)
 
 func (a *application) putProgress(w http.ResponseWriter, r *http.Request, key string, _ account, c connection) {
@@ -485,6 +527,8 @@ func (a *application) routes() http.Handler {
 	mux.HandleFunc("GET /api/online-series/{id}", a.reader(func(w http.ResponseWriter, r *http.Request, _ string, _ account, _ connection) {
 		a.online.series(w, r)
 	}))
+	mux.HandleFunc("GET /api/reader-preferences", a.reader(a.getReaderPreferences))
+	mux.HandleFunc("PUT /api/reader-preferences", a.reader(a.putReaderPreferences))
 	mux.HandleFunc("GET /api/progress", a.reader(a.listProgress))
 	mux.HandleFunc("PUT /api/progress/{id}", a.reader(a.putProgress))
 	mux.HandleFunc("PUT /api/ratings/{id}", a.reader(a.putRating))

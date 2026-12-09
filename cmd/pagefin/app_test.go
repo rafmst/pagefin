@@ -61,6 +61,11 @@ func TestHouseholdReadingProgress(t *testing.T) {
 	call(alice, "GET", "/api/books", nil, 401)
 	setup := map[string]string{"url": jellyfin.URL, "jellyUser": "reader", "jellyPassword": "pw", "username": "Alice", "password": "a long password"}
 	call(alice, "POST", "/api/setup", setup, 201)
+	preferences := map[string]any{"username": "Alice", "font": "lora", "size": 23, "mode": "dark", "zoom": 125}
+	call(alice, "PUT", "/api/reader-preferences", preferences, 204)
+	if got := call(alice, "GET", "/api/reader-preferences", nil, 200); !strings.Contains(got, `"size":23`) {
+		t.Fatal(got)
+	}
 	call(bob, "POST", "/api/setup", setup, 409)
 	books := call(alice, "GET", "/api/books", nil, 200)
 	if !strings.Contains(books, "A Book") || strings.Contains(books, "private-token") {
@@ -81,6 +86,10 @@ func TestHouseholdReadingProgress(t *testing.T) {
 	registration := map[string]string{"username": "Bob", "password": "another long password", "invite": invite["code"]}
 	call(bob, "POST", "/api/register", registration, 201)
 	call(client(), "POST", "/api/register", registration, 400)
+	call(bob, "PUT", "/api/reader-preferences", preferences, 409)
+	if got := call(bob, "GET", "/api/reader-preferences", nil, 200); strings.TrimSpace(got) != "null" {
+		t.Fatal("reader preferences leaked between accounts")
+	}
 	if got := call(bob, "GET", "/api/progress", nil, 200); strings.Contains(got, "book-1") {
 		t.Fatal(got)
 	}
@@ -90,6 +99,10 @@ func TestHouseholdReadingProgress(t *testing.T) {
 	}
 	for _, u := range restarted.db.Users {
 		if u.Name == "Alice" {
+			if u.ReaderPreferences == nil || u.ReaderPreferences.Font != "lora" || u.ReaderPreferences.Size != 23 ||
+				u.ReaderPreferences.Mode != "dark" || u.ReaderPreferences.Zoom != 125 {
+				t.Fatal("reader preferences did not persist")
+			}
 			if u.Progress["shelf-1:book-1"].Percent != 42 || u.Progress["shelf-1:book-1"].Rating != 4 {
 				t.Fatal("bookmark or rating did not persist")
 			}

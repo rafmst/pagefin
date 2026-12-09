@@ -1,3 +1,5 @@
+import { api } from './api'
+
 const fonts = {
   literata: { name: 'Literata', stack: '"Literata Variable", Georgia, serif' },
   bookerly: { name: 'Bookerly (local)', stack: 'Bookerly, "Source Serif 4 Variable", Georgia, serif' },
@@ -36,8 +38,55 @@ export function readPreferences(user: string): Preferences {
   }
 }
 
-export function storePreferences(user: string, value: Preferences) {
-  try { localStorage.setItem(storageKey(user), JSON.stringify(value)) } catch { /* Apply settings for the current reading session. */ }
+const pendingWrites = new Map<string, Promise<void>>()
+
+function storedPreferences(user: string): string | null {
+  try { return localStorage.getItem(storageKey(user)) } catch { return null }
+}
+
+function storePreferences(user: string, value: Preferences, pending = false) {
+  try { localStorage.setItem(storageKey(user), JSON.stringify({ ...value, ...(pending ? { pending: true } : {}) })) }
+  catch { /* The account still stores preferences when browser storage is unavailable. */ }
+}
+
+export function savePreferences(user: string, value: Preferences) {
+  const key = storageKey(user)
+  storePreferences(user, value, true)
+  const queued = (pendingWrites.get(key) ?? Promise.resolve())
+    .then(() => api<void>('/reader-preferences', 'PUT', { ...value, username: user }))
+    .then(() => {
+      if (pendingWrites.get(key) === queued) storePreferences(user, value)
+    })
+    .catch(() => { /* Keep the browser copy pending and retry on the next open. */ })
+  pendingWrites.set(key, queued)
+  void queued.then(() => {
+    if (pendingWrites.get(key) === queued) pendingWrites.delete(key)
+  })
+}
+
+export async function restorePreferences(user: string, signal: AbortSignal) {
+  const key = storageKey(user)
+  const stored = storedPreferences(user)
+  const pending = pendingWrites.get(key)
+  if (pending) await pending
+  if (signal.aborted) return undefined
+  if (stored) {
+    try {
+      if (JSON.parse(stored)?.pending === true) {
+        const preferences = readPreferences(user)
+        if (!pending) savePreferences(user, preferences)
+        return preferences
+      }
+    } catch { /* Ignore invalid browser storage. */ }
+  }
+  const preferences = await api<Preferences | null>('/reader-preferences', 'GET', undefined, signal)
+  if (signal.aborted || storedPreferences(user) !== stored) return undefined
+  if (preferences) {
+    storePreferences(user, preferences)
+    return preferences
+  }
+  if (stored) savePreferences(user, readPreferences(user))
+  return undefined
 }
 
 export function applyEpubPreferences(themes: import('epubjs').Rendition['themes'], preferences: Preferences, previous?: Preferences) {

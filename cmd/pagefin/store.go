@@ -23,12 +23,20 @@ type progress struct {
 	Position   string    `json:"position,omitempty"`
 	Updated    time.Time `json:"updated"`
 }
+type readerPreferences struct {
+	Font string `json:"font"`
+	Size int    `json:"size"`
+	Mode string `json:"mode"`
+	Zoom int    `json:"zoom"`
+}
+
 type account struct {
-	Name     string
-	Salt     string
-	Digest   string
-	Admin    bool
-	Progress map[string]progress
+	Name              string
+	Salt              string
+	Digest            string
+	Admin             bool
+	Progress          map[string]progress
+	ReaderPreferences *readerPreferences `json:",omitempty"`
 }
 type connection struct {
 	URL   string

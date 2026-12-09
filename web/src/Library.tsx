@@ -5,8 +5,9 @@ import { api, bookURL, initialProgress, message } from './api'
 import type { Book, Profile, Progress, ReadingStatus } from './api'
 import { Brand, ServerFields } from './Entry'
 import { BookOverview } from './BookOverview'
-import { BookDetailPage, BookSearch, OnlineBookPage, OnlineSeriesPage, onlineSearchURL, readBookRoute } from './BookSearch'
-import { LibrarySearch, localBookURL } from './LibrarySearch'
+import { BookSearch, CatalogBookPage, findOnlineDetails, localBookURL, OnlineBookPage, OnlineSeriesPage, onlineSearchURL, RatingRow, readBookRoute } from './BookSearch'
+import type { OnlineBookDetails } from './BookSearch'
+import { LibrarySearch } from './LibrarySearch'
 
 const Reader = lazy(() => import('./Reader'))
 type Shelf = 'all' | 'reading' | 'read'
@@ -87,11 +88,36 @@ function UpdateProgress({ book, progress, onClose, onSave }: {
   </Modal>
 }
 
-function LocalBookPage({ book, progress, onRead, onSave, onRate, onEditProgress }: {
+function LibraryHeader({ serverName, onRefresh, busy, children }: {
+  serverName?: string; onRefresh: () => void; busy: boolean; children?: ReactNode
+}) {
+  return <header className={children ? 'library-top local-book-header' : 'library-top'}>
+    {serverName !== undefined ? <>
+      <span><span className="connection-dot" />{serverName}</span>
+      {children}
+      <button className="icon-btn library-refresh" aria-label="Refresh library" title="Refresh library" onClick={onRefresh} disabled={busy}><RefreshCw size={17} /></button>
+    </> : <span><Globe2 size={16} /> Open Library</span>}
+  </header>
+}
+
+function LocalBookPage({ book, progress, onRead, onSave, onRate, onEditProgress, serverName, onRefresh, busy }: {
+  serverName: string; onRefresh: () => void; busy: boolean
   book: Book; progress: Progress; onRead: () => void; onSave: (value: Progress) => Promise<void>; onRate: (rating: number) => Promise<void>; onEditProgress: () => void
 }) {
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
+  const [ratingOpen, setRatingOpen] = useState(false)
+  const [catalogBook, setCatalogBook] = useState<OnlineBookDetails>()
+  const title = book.title
+  const author = book.author
+  useEffect(() => {
+    const controller = new AbortController()
+    findOnlineDetails(title, author, controller.signal)
+      .then(details => { if (!controller.signal.aborted) setCatalogBook(details) })
+      .catch(() => { if (!controller.signal.aborted) setCatalogBook(undefined) })
+    return () => controller.abort()
+  }, [title, author])
+
   const readable = book.format === 'epub' || book.format === 'pdf'
   async function save(status: ReadingStatus) {
     setWorking(true)
@@ -110,46 +136,48 @@ function LocalBookPage({ book, progress, onRead, onSave, onRate, onEditProgress 
   async function rate(rating: number) {
     setWorking(true)
     setError('')
-    try { await onRate(rating) }
+    try { await onRate(rating); setRatingOpen(false) }
     catch (issue) { setError(message(issue)) }
     finally { setWorking(false) }
   }
-  return <BookDetailPage title={book.title} author={book.author} cover={<Cover book={book} />}
-    backURL="#" backLabel="Back to library"
-    facts={book.format || book.year || book.genres?.length ? <>
-      {book.format && <div><dt>Format</dt><dd>{book.format.toUpperCase()}</dd></div>}
-      {book.year && <div><dt>Publication year</dt><dd>{book.year}</dd></div>}
-      {book.genres?.length ? <div><dt>Genres</dt><dd>{book.genres.slice(0, 3).join(', ')}</dd></div> : null}
-    </> : null}
-    actions={<>
-      {readable && <button className="button primary" onClick={onRead}><BookOpen size={17} />{progress.position && progress.status !== 'read' ? 'Resume reading' : 'Open book'}</button>}
-      <a className="button secondary" href={bookURL(book.id, 'file')} download><ArrowDownToLine size={17} />Download</a>
-      <a className="text-button" href={onlineSearchURL([book.title, book.author].filter(Boolean).join(' '))}><Globe2 size={16} /> Search for this book online</a>
-    </>}
-    synopsis={book.overview?.trim() ? <BookOverview overview={book.overview} /> : null}
-    controls={<section className="local-book-controls" aria-label="Your reading activity">
-      <div className="detail-progress">
-        <h3>Reading progress</h3>
-        <div className="segmented" aria-label="Reading status">
-          {([['unread', 'Unread'], ['reading', 'Reading'], ['read', 'Read']] as const).map(([id, label]) =>
-            <button key={id} type="button" disabled={working} aria-pressed={progress.status === id} onClick={() => void save(id)}>{label}</button>)}
+  return <>
+    <LibraryHeader serverName={serverName} onRefresh={onRefresh} busy={busy}>
+      <div className="local-book-toolbar" role="group" aria-label="Book actions">
+        {readable && <button className="button primary" onClick={onRead}><BookOpen size={17} />{progress.position && progress.status !== 'read' ? 'Resume reading' : 'Open book'}</button>}
+        <a className="button secondary" href={bookURL(book.id, 'file')} download><ArrowDownToLine size={17} />Download</a>
+        <label className="select-wrap">
+          <select aria-label="Reading status" value={progress.status} disabled={working}
+            onChange={event => void save(event.currentTarget.value as ReadingStatus)}>
+            <option value="unread">Unread</option>
+            <option value="reading">Reading</option>
+            <option value="read">Read</option>
+          </select>
+          <ChevronDown size={16} />
+        </label>
+        <div className="local-book-progress">
+          <button className="button secondary" type="button" disabled={working} onClick={onEditProgress}>Update progress</button>
+          <span>{progress.totalPages ? `${progress.pagesRead ?? 0} of ${progress.totalPages} pages read` : `${progress.percent}% read`}</span>
         </div>
-        <p className="muted small">{progress.totalPages ? `${progress.pagesRead ?? 0} of ${progress.totalPages} pages read` : `${progress.percent}% read`}</p>
-        <button className="button secondary" type="button" disabled={working} onClick={onEditProgress}>Update progress</button>
       </div>
-      <div className="detail-progress">
-        <h3>Your rating</h3>
-        <div className="rating-stars" role="group" aria-label="Rate this book">
-          {[1, 2, 3, 4, 5].map(star => <button key={star} type="button" className="icon-btn rating-star"
-            aria-label={`Rate ${star} out of 5`} aria-pressed={progress.rating === star} disabled={working} onClick={() => void rate(star)}>
-            <Star size={23} fill={(progress.rating ?? 0) >= star ? 'currentColor' : 'none'} />
-          </button>)}
-          {Boolean(progress.rating) && <button className="text-button" type="button" disabled={working} onClick={() => void rate(0)}>Clear rating</button>}
-        </div>
+      {error && !ratingOpen && <p className="error local-book-action-error" role="alert">{error}</p>}
+    </LibraryHeader>
+    <CatalogBookPage book={catalogBook} local={book} fallbackCover={<Cover book={book} />}
+      fallbackSynopsis={book.overview?.trim() ? <BookOverview overview={book.overview} /> : null}
+      personalRating={<RatingRow source="Your rating" rating={progress.rating ? { average: progress.rating } : undefined}
+        disabled={working} onEdit={() => { setError(''); setRatingOpen(true) }} />} />
+    {ratingOpen && <Modal title="Your rating" onClose={() => { if (!working) setRatingOpen(false) }}>
+      <h2>Your rating</h2>
+      <p className="muted">{book.title}</p>
+      <div className="rating-stars" role="group" aria-label="Your rating">
+        {[1, 2, 3, 4, 5].map(star => <button key={star} type="button" className="icon-btn rating-star"
+          aria-label={`Rate ${star} out of 5`} aria-pressed={progress.rating === star} disabled={working} onClick={() => void rate(star)}>
+          <Star size={23} fill={(progress.rating ?? 0) >= star ? 'currentColor' : 'none'} />
+        </button>)}
+        {Boolean(progress.rating) && <button className="text-button" type="button" disabled={working} onClick={() => void rate(0)}>Clear rating</button>}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-    </section>}
-  />
+    </Modal>}
+  </>
 }
 
 function SettingsPanel({ user, onUser, onClose, onLogout }: { user: Profile; onUser: (user: Profile) => void; onClose: () => void; onLogout: () => Promise<void> }) {
@@ -256,9 +284,9 @@ export function Library({ user, onUser, onLogout }: { user: Profile; onUser: (us
       </div>
     </aside>
     <main className="library">
-      <header className="library-top">{online ? <span><Globe2 size={16} /> Open Library</span> : <><span><span className="connection-dot" />{user.serverName}</span><button className="icon-btn" aria-label="Refresh library" title="Refresh library" onClick={() => setRefresh(value => value + 1)} disabled={busy}><RefreshCw size={17} /></button></>}</header>
-      {online?.series ? <OnlineSeriesPage key={online.series} series={online.series} work={online.work} term={online.term} page={online.page} /> : online?.work ? <OnlineBookPage key={online.work} work={online.work} term={online.term} page={online.page} /> : online ? <BookSearch key={JSON.stringify([online.term, online.page])} term={online.term} page={online.page} /> : route?.local ? local ?
-        <LocalBookPage key={local.id} book={local} progress={progress[local.id] ?? initialProgress} onRead={() => setReading(local)}
+      {!local && <LibraryHeader serverName={online ? undefined : user.serverName} onRefresh={() => setRefresh(value => value + 1)} busy={busy} />}
+      {online?.series ? <OnlineSeriesPage key={online.series} series={online.series} work={online.work} fromLocal={online.fromLocal} term={online.term} page={online.page} /> : online?.work ? <OnlineBookPage key={online.work} work={online.work} term={online.term} page={online.page} /> : online ? <BookSearch key={JSON.stringify([online.term, online.page])} term={online.term} page={online.page} /> : route?.local ? local ?
+        <LocalBookPage key={local.id} book={local} serverName={user.serverName} onRefresh={() => setRefresh(value => value + 1)} busy={busy} progress={progress[local.id] ?? initialProgress} onRead={() => setReading(local)}
           onSave={value => save(local.id, value)} onRate={rating => rate(local.id, rating)} onEditProgress={() => setEditingProgress(local)} />
         : <div className="library-content">
           <a className="text-button" href="#"><ArrowLeft size={16} /> Back to library</a>

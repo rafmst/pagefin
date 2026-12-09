@@ -5,7 +5,8 @@ import { api, bookURL, initialProgress, message } from './api'
 import type { Book, Profile, Progress, ReadingStatus } from './api'
 import { Brand, ServerFields } from './Entry'
 import { BookOverview } from './BookOverview'
-import { BookSearch, CatalogBookPage, findOnlineDetails, localBookURL, OnlineBookPage, OnlineSeriesPage, onlineSearchURL, RatingRow, readBookRoute } from './BookSearch'
+import { Cover } from './Cover'
+import { BookSearch, CatalogBookPage, findOnlineDetails, localBookURL, OnlineBookPage, OnlineSeriesPage, RatingRow, readBookRoute } from './BookSearch'
 import type { OnlineBookDetails } from './BookSearch'
 import { LibrarySearch } from './LibrarySearch'
 
@@ -25,15 +26,6 @@ export function Modal({ title, children, onClose, className = '' }: { title: str
       {children}
     </div>
   </dialog>
-}
-
-export function Cover({ book }: { book: Book }) {
-  const [failed, setFailed] = useState(false)
-  const tone = Array.from(book.title).reduce((sum, char) => sum + char.charCodeAt(0), 0) % 6
-  return <div className={`cover cover-tone-${tone}`}>
-    <div className="cover-placeholder" aria-hidden="true"><BookOpen size={29} strokeWidth={1.35} /><span>{book.title}</span></div>
-    {book.cover && !failed && <img src={bookURL(book.id, 'cover')} alt="" loading="lazy" onError={() => setFailed(true)} />}
-  </div>
 }
 
 function ProgressBar({ progress }: { progress: Progress }) {
@@ -107,14 +99,17 @@ function LocalBookPage({ book, progress, onRead, onSave, onRate, onEditProgress,
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
   const [ratingOpen, setRatingOpen] = useState(false)
-  const [catalogBook, setCatalogBook] = useState<OnlineBookDetails>()
-  const title = book.title
-  const author = book.author
+  const [catalogResult, setCatalogResult] = useState<{ title: string; author?: string; book?: OnlineBookDetails }>()
+  const { title, author } = book
+  const result = catalogResult?.title === title && catalogResult.author === author ? catalogResult : undefined
+  const loadingCatalog = Boolean(author?.trim()) && !result
+
   useEffect(() => {
+    if (!author?.trim()) return
     const controller = new AbortController()
     findOnlineDetails(title, author, controller.signal)
-      .then(details => { if (!controller.signal.aborted) setCatalogBook(details) })
-      .catch(() => { if (!controller.signal.aborted) setCatalogBook(undefined) })
+      .then(details => { if (!controller.signal.aborted) setCatalogResult({ title, author, book: details }) })
+      .catch(() => { if (!controller.signal.aborted) setCatalogResult({ title, author }) })
     return () => controller.abort()
   }, [title, author])
 
@@ -161,7 +156,7 @@ function LocalBookPage({ book, progress, onRead, onSave, onRate, onEditProgress,
       </div>
       {error && !ratingOpen && <p className="error local-book-action-error" role="alert">{error}</p>}
     </LibraryHeader>
-    <CatalogBookPage book={catalogBook} local={book} fallbackCover={<Cover book={book} />}
+    <CatalogBookPage book={result?.book} loading={loadingCatalog} local={book} fallbackCover={<Cover book={book} />}
       fallbackSynopsis={book.overview?.trim() ? <BookOverview overview={book.overview} /> : null}
       personalRating={<RatingRow source="Your rating" rating={progress.rating ? { average: progress.rating } : undefined}
         disabled={working} onEdit={() => { setError(''); setRatingOpen(true) }} />} />
@@ -273,13 +268,12 @@ export function Library({ user, onUser, onLogout }: { user: Profile; onUser: (us
   return <div className="app-shell">
     <aside className="sidebar">
       <Brand />
-      <nav aria-label="Shelves">
+      <nav aria-label="Library navigation">
         <p className="nav-heading">LIBRARY</p>
-        {sections.map(({ id, label, icon: Icon }) => <button key={id} aria-current={!route && shelf === id ? 'page' : undefined} onClick={() => { if (route) window.location.hash = ''; setShelf(id); setSearch('') }}><Icon size={18} /><span>{label}</span><small>{counts[id]}</small></button>)}
-        <a className="sidebar-link" aria-current={online ? 'page' : undefined} href={onlineSearchURL(online?.term ?? search, online?.page)}><Globe2 size={18} /><span>Search online</span></a>
+        {sections.map(({ id, label, icon: Icon }) => <button key={id} aria-current={!settings && !route && shelf === id ? 'page' : undefined} onClick={() => { if (route) window.location.hash = ''; setShelf(id); setSearch('') }}><Icon size={18} /><span>{label}</span><small>{counts[id]}</small></button>)}
+        <button type="button" aria-haspopup="dialog" aria-expanded={settings} onClick={() => setSettings(true)}><Settings size={18} /><span>Settings</span></button>
       </nav>
       <div className="sidebar-bottom">
-        <button className="settings-link" onClick={() => setSettings(true)}><Settings size={18} /> Settings</button>
         <div className="sidebar-user"><span>{user.username.slice(0, 1).toUpperCase()}</span><div><strong>{user.username}</strong><small>{user.serverName}</small></div></div>
       </div>
     </aside>

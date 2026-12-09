@@ -67,13 +67,13 @@ export function readBookRoute() {
   return { work, series, local, fromLocal, term, page: Number.isInteger(page) && page >= 1 && page <= 100 ? page : 1 }
 }
 
-function OnlineCover({ book, large = false, fallback }: { book: OnlineBook; large?: boolean; fallback?: ReactNode }) {
+export function OnlineCover({ book, size = 'M', fallback }: { book: OnlineBook; size?: 'S' | 'M' | 'L'; fallback?: ReactNode }) {
   const [failed, setFailed] = useState(false)
   const cover = book.cover_i
   if (fallback && (!cover || cover <= 0 || failed)) return fallback
-  return <div className={large ? 'cover' : 'online-cover'} aria-hidden="true">
+  return <div className={size === 'L' ? 'cover' : 'online-cover'} aria-hidden="true">
     <BookOpen size={24} strokeWidth={1.4} />
-    {cover && cover > 0 && !failed ? <img src={`https://covers.openlibrary.org/b/id/${cover}-${large ? 'L' : 'M'}.jpg?default=false`} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : null}
+    {cover && cover > 0 && !failed ? <img src={`https://covers.openlibrary.org/b/id/${cover}-${size}.jpg?default=false`} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : null}
   </div>
 }
 
@@ -207,12 +207,17 @@ function Synopsis({ children }: { children: ReactNode }) {
   </>
 }
 
-function BookDetailPage({ title, author, cover, backURL, backLabel, series, facts, actions, synopsis, similar }: {
-  title: string; author?: string; cover: ReactNode; backURL: string; backLabel: string
+function BookSkeleton({ shape = '' }: { shape?: string }) {
+  return <span className={`book-skeleton ${shape}`} aria-hidden="true" />
+}
+
+function BookDetailPage({ title, author, cover, backURL, backLabel, series, facts, actions, synopsis, similar, loading }: {
+  title: ReactNode; author?: ReactNode; cover: ReactNode; backURL: string; backLabel: string; loading: boolean
   series?: ReactNode; facts?: ReactNode; actions?: ReactNode; synopsis?: ReactNode; similar?: ReactNode
 }) {
   return <div className="library-content online-page">
     <a className="text-button" href={backURL}><ArrowLeft size={16} /> {backLabel}</a>
+    {loading && <span className="book-loading-status" role="status">Loading book details…</span>}
     <article className="online-book-detail" aria-labelledby="online-book-title">
       {cover}
       <div>
@@ -247,21 +252,19 @@ export function OnlineBookPage({ work, term, page }: { work: string; term: strin
     return () => controller.abort()
   }, [work, retry])
 
-  if (!book) return <div className="library-content online-page">
+  if (error) return <div className="library-content online-page">
     <a className="text-button" href={onlineSearchURL(term, page)}><ArrowLeft size={16} /> Back to search</a>
-    {error ? <div className="library-state" role="alert">
+    <div className="library-state" role="alert">
       <CircleAlert size={28} /><h2>Couldn’t load book details</h2><p>{error}</p>
       <button className="button secondary" onClick={() => { setError(''); setRetry(value => value + 1) }}>Try again</button>
-    </div> : <div className="library-state" role="status">
-      <RefreshCw className="spin" size={27} /><h2>Loading book details</h2>
-    </div>}
+    </div>
   </div>
 
-  return <CatalogBookPage book={book} term={term} page={page} />
+  return <CatalogBookPage book={book} term={term} page={page} loading={!book} />
 }
 
-export function CatalogBookPage({ book, term = '', page = 1, local, fallbackCover, fallbackSynopsis, personalRating }: {
-  book?: OnlineBookDetails; term?: string; page?: number; local?: Book
+export function CatalogBookPage({ book, term = '', page = 1, local, fallbackCover, fallbackSynopsis, personalRating, loading = false }: {
+  book?: OnlineBookDetails; term?: string; page?: number; local?: Book; loading?: boolean
   fallbackCover?: ReactNode; fallbackSynopsis?: ReactNode; personalRating?: ReactNode
 }) {
   const title = book?.title ?? local?.title ?? ''
@@ -276,8 +279,9 @@ export function CatalogBookPage({ book, term = '', page = 1, local, fallbackCove
     lang: 'en',
   })
 
-  return <BookDetailPage title={title} author={author}
-    cover={local?.cover || !book ? fallbackCover : <OnlineCover key={book.key} book={book} large fallback={fallbackCover} />}
+  return <BookDetailPage title={title || (loading && <BookSkeleton shape="book-skeleton-title" />)}
+    author={author || (loading && <BookSkeleton shape="book-skeleton-author" />)} loading={loading}
+    cover={local?.cover || !book ? fallbackCover ?? <BookSkeleton shape="book-skeleton-cover" /> : <OnlineCover key={book.key} book={book} size="L" fallback={fallbackCover} />}
     backURL={local ? '#' : onlineSearchURL(term, page)} backLabel={local ? 'Back to library' : 'Back to search'}
     series={book?.series?.length ? <div className="online-series-links">
       {book.series.map(series => <a key={series.id} className="text-button online-series-link" href={`#/online-series/${series.id}?${seriesQuery}`}>
@@ -285,16 +289,21 @@ export function CatalogBookPage({ book, term = '', page = 1, local, fallbackCove
       </a>)}
     </div> : null}
     facts={<>
-      <div><dt>Pages</dt><dd>{pages && pages > 0 ? pages.toLocaleString() : 'Unavailable'}</dd></div>
-      <RatingRow source="Open Library rating" rating={book?.rating} />
+      <div><dt>Pages</dt><dd>{pages && pages > 0 ? pages.toLocaleString() : loading ? <BookSkeleton shape="book-skeleton-pages" /> : 'Unavailable'}</dd></div>
+      {loading ? <div><dt>Open Library rating</dt><dd><BookSkeleton shape="book-skeleton-rating" /></dd></div>
+        : <RatingRow source="Open Library rating" rating={book?.rating} />}
       {personalRating}
     </>}
-    actions={!local || book ? <>
+    actions={!loading && (!local || book) ? <>
       {!local && <a className="button primary" href={`https://annasarchive.io/search?${archiveQuery}`} target="_blank" rel="noopener noreferrer">Search Anna’s Archive <ArrowUpRight size={16} /></a>}
       {book && <a className="text-button" href={`https://openlibrary.org/works/${book.key}`} target="_blank" rel="noopener noreferrer">View on Open Library <ArrowUpRight size={15} /></a>}
     </> : null}
-    synopsis={book?.description?.trim() ? <Markdown skipHtml disallowedElements={['img']}>{book.description.trim()}</Markdown> : fallbackSynopsis}
-    similar={book?.similar?.length ? <CatalogCards books={book.similar} term={term} page={page} /> : <p className="muted">No similar books available.</p>}
+    synopsis={book?.description?.trim() ? <Markdown skipHtml disallowedElements={['img']}>{book.description.trim()}</Markdown> : fallbackSynopsis ?? (loading ? <div className="book-skeleton-synopsis">
+      <BookSkeleton /><BookSkeleton /><BookSkeleton />
+    </div> : null)}
+    similar={book?.similar?.length ? <CatalogCards books={book.similar} term={term} page={page} /> : loading ? <div className="catalog-cards">
+      {[0, 1, 2, 3, 4].map(index => <BookSkeleton key={index} shape="book-skeleton-cover" />)}
+    </div> : <p className="muted">No similar books available.</p>}
   />
 }
 

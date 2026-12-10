@@ -47,6 +47,10 @@ npm run preview
 
 Deploy the contents of `web/dist` to a static HTTPS host. Then use your browser’s install action or **Add to Home Screen**. The service worker caches the app shell. Browsing and in-app reading require access to Jellyfin, and downloads are saved through the browser.
 
+## Deploy to Netlify
+
+Import the repository in Netlify for automatic builds. The root `netlify.toml` sets `web` as the base directory, `npm run build` as the build command, and `web/dist` as the publish output. For a manual deploy, build locally and upload the contents of `web/dist` to Netlify.
+
 ## Jellyfin connection
 
 - Use an HTTPS Jellyfin URL when Pagefin is deployed over HTTPS.

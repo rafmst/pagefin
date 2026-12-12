@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, BookOpen, Check, LayoutGrid, List, Pencil, Rows2, Rows3, Rows4, Search, SlidersHorizontal, Star } from 'lucide-react'
 import { DownloadIcon, MarkReadIcon, MarkUnreadIcon, ReadIcon, StartReadingIcon, StopReadingIcon } from './BookActionIcons'
 import {
@@ -7,6 +7,8 @@ import {
 } from './api'
 import Dropdown, { type DropdownOption } from './Dropdown'
 import OverviewText from './OverviewText'
+import { FinderIcon, ProfileIcon, StatsIcon } from './NavigationIcons'
+import Profile from './Profile'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/crimson-pro'
 import '@fontsource/ibm-plex-mono/400.css'
@@ -19,6 +21,35 @@ const logo = import.meta.env.BASE_URL + 'pagefin.svg'
 
 function Brand() {
   return <div className="brand"><img src={logo} alt="" width="26" height="26" /> Pagefin</div>
+}
+
+const destinations = [
+  { id: 'library', label: 'My books', href: '#library', icon: ReadIcon },
+  { id: 'stats', label: 'Stats', href: '#stats', icon: StatsIcon },
+  { id: 'finder', label: 'Finder', href: '#web-search', icon: FinderIcon },
+  { id: 'profile', label: 'Profile', href: '#profile', icon: ProfileIcon },
+] as const
+
+function LibraryPage({ section = 'library', finderHref, children }: {
+  section?: typeof destinations[number]['id']
+  finderHref?: string
+  children: ReactNode
+}) {
+  return <div className="shell signed-in-shell">
+    <header className="topbar">
+      <Brand />
+      <nav className="site-menu" aria-label="Pagefin menu">
+        {destinations.map(({ id, label, href, icon: Icon }) =>
+          <a key={id} href={id === 'finder' ? finderHref ?? href : href}
+            aria-current={section === id ? 'page' : undefined}>
+            <span className="site-menu-icon"><Icon size={20} aria-hidden="true" /></span>
+            <span>{label}</span>
+          </a>
+        )}
+      </nav>
+    </header>
+    {children}
+  </div>
 }
 
 function SignIn({ onConnect }: { onConnect: (session: Session) => void }) {
@@ -153,7 +184,6 @@ function loadTableDensity(): TableDensity {
 }
 
 function LibraryStatistics({ books }: { books: Book[] }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const { read, favorites, authorCount, genreCount, formats } = useMemo(() => {
     let read = 0
     let favorites = 0
@@ -173,37 +203,28 @@ function LibraryStatistics({ books }: { books: Book[] }) {
   const total = books.length
   const percent = total ? Math.round(read / total * 100) : 0
 
-  return <>
-    <button aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>Statistics</button>
-    <dialog ref={dialog} className="pagefin-dialog" aria-labelledby="statistics-title">
-      <div className="dialog-heading">
-        <h2 id="statistics-title">Library statistics</h2>
-        <form method="dialog"><button>Close</button></form>
-      </div>
-      <div className="statistics-content">
-        <dl className="statistics-totals">
-          <div><dt>Books</dt><dd>{total.toLocaleString()}</dd></div>
-          <div><dt>Read</dt><dd>{read.toLocaleString()}</dd></div>
-          <div><dt>Unread</dt><dd>{(total - read).toLocaleString()}</dd></div>
-          <div><dt>Favorites</dt><dd>{favorites.toLocaleString()}</dd></div>
-          <div><dt>Authors</dt><dd>{authorCount.toLocaleString()}</dd></div>
-          <div><dt>Genres</dt><dd>{genreCount.toLocaleString()}</dd></div>
-        </dl>
-        {total > 0 && <div className="statistics-progress">
-          <label htmlFor="library-read-progress">{percent}% of books read</label>
-          <meter id="library-read-progress" min={0} max={total} value={read} />
-        </div>}
-        {formats.size > 0 && <div>
-          <h2>File formats</h2>
-          <dl className="statistics-formats">
-            {[...formats].sort(([a, aCount], [b, bCount]) => bCount - aCount || a.localeCompare(b)).map(([format, count]) =>
-              <div key={format}><dt>{format}</dt><dd>{count.toLocaleString()}</dd></div>
-            )}
-          </dl>
-        </div>}
-      </div>
-    </dialog>
-  </>
+  return <div className="statistics-content">
+    <dl className="statistics-totals">
+      <div><dt>Books</dt><dd>{total.toLocaleString()}</dd></div>
+      <div><dt>Read</dt><dd>{read.toLocaleString()}</dd></div>
+      <div><dt>Unread</dt><dd>{(total - read).toLocaleString()}</dd></div>
+      <div><dt>Favorites</dt><dd>{favorites.toLocaleString()}</dd></div>
+      <div><dt>Authors</dt><dd>{authorCount.toLocaleString()}</dd></div>
+      <div><dt>Genres</dt><dd>{genreCount.toLocaleString()}</dd></div>
+    </dl>
+    {total > 0 && <div className="statistics-progress">
+      <label htmlFor="library-read-progress">{percent}% of books read</label>
+      <meter id="library-read-progress" min={0} max={total} value={read} />
+    </div>}
+    {formats.size > 0 && <div>
+      <h2>File formats</h2>
+      <dl className="statistics-formats">
+        {[...formats].sort(([a, aCount], [b, bCount]) => bCount - aCount || a.localeCompare(b)).map(([format, count]) =>
+          <div key={format}><dt>{format}</dt><dd>{count.toLocaleString()}</dd></div>
+        )}
+      </dl>
+    </div>}
+  </div>
 }
 
 function ReadingProgressBar({ book, percent, showPercent = false }: { book: Book; percent: number; showPercent?: boolean }) {
@@ -261,6 +282,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
   const [reader, setReader] = useState<Book>()
   const [detailId, setDetailId] = useState(bookIdFromURL)
   const [webSearch, setWebSearch] = useState(() => webBookSearchFromURL(location.hash))
+  const [accountPage, setAccountPage] = useState(() => location.hash.slice(1))
   const [authorPage, setAuthorPage] = useState(authorFromURL)
   const [detail, setDetail] = useState<{ id: string; book?: BookDetails; error?: string }>()
   const [librarySearch, setLibrarySearch] = useState('')
@@ -299,7 +321,9 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
       const nextAuthor = authorFromURL()
       const nextWebSearch = webBookSearchFromURL(location.hash)
       setWebSearch(nextWebSearch)
-      if (nextWebSearch !== undefined) window.scrollTo(0, 0)
+      const nextPage = location.hash.slice(1)
+      setAccountPage(nextPage)
+      if (nextWebSearch !== undefined || nextPage === 'stats' || nextPage === 'profile') window.scrollTo(0, 0)
       setDetailId(bookIdFromURL())
       setAuthorPage(nextAuthor)
       if (nextAuthor) {
@@ -456,10 +480,23 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     </div>
   }
 
-  if (webSearch !== undefined) return <div className="shell">
-    <header className="topbar"><Brand /></header>
+  if (webSearch !== undefined) return <LibraryPage section="finder">
     <WebBookSearch key={webSearch} initialQuery={webSearch} books={books} libraryLoading={loading} libraryError={loadError} />
-  </div>
+  </LibraryPage>
+
+  if (accountPage === 'stats' || accountPage === 'profile') {
+    const stats = accountPage === 'stats'
+    return <LibraryPage section={accountPage}>
+      <main className="library mobile-destination">
+        <h1>{stats ? 'Library statistics' : 'Profile'}</h1>
+        {stats ? <>
+          {loading && <p className="notice" role="status">Loading books…</p>}
+          {loadError && <p className="notice error" role="alert">{loadError}</p>}
+          {!loading && !loadError && <LibraryStatistics books={books} />}
+        </> : <Profile session={session} onSignOut={onSignOut} />}
+      </main>
+    </LibraryPage>
+  }
 
   if (detailId) {
     const result = detail?.id === detailId ? detail : undefined
@@ -467,13 +504,8 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     const book = result?.book ? { ...listed, ...result.book, Path: result.book.Path || listed?.Path } : listed
     const names = book ? authors(book) : []
 
-    return <div className="shell">
-      <header className="topbar">
-        <Brand />
-        <nav className="topbar-actions" aria-label="Pagefin menu">
-          <a href={webBookSearchHref(book ? [book.Name, ...names].join(' ') : '')}>Search the web</a>
-        </nav>
-      </header>
+    const finderHref = webBookSearchHref(book ? [book.Name, ...names].join(' ') : '')
+    return <LibraryPage finderHref={finderHref}>
       <main className="library detail-page">
         <a className="library-back" href="#library"><ArrowLeft size={15} /> Library</a>
         {!result && <p className="notice" role="status">Loading book details…</p>}
@@ -497,7 +529,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
           </div>
         </article>}
       </main>
-    </div>
+    </LibraryPage>
   }
 
   const authorBooks = authorPage ? books.filter(book => authors(book).includes(authorPage)) : books
@@ -550,15 +582,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
   })
 
   return (
-    <div className="shell">
-      <header className="topbar">
-        <Brand />
-        <nav className="topbar-actions" aria-label="Pagefin menu">
-          <a href={webBookSearchHref()}>Search the web</a>
-          {(books.length > 0 || (!loading && !loadError)) && <LibraryStatistics books={books} />}
-          <button onClick={onSignOut}>Sign out</button>
-        </nav>
-      </header>
+    <LibraryPage>
       <main className="library" id="library">
         {authorPage && <div className="author-heading">
           <a className="library-back" href="#library"><ArrowLeft size={15} /> Library</a>
@@ -632,7 +656,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
             </table>
           : <ul className="books">{entries}</ul>)}
       </main>
-    </div>
+    </LibraryPage>
   )
 }
 

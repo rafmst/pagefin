@@ -1,3 +1,5 @@
+import appPackage from '../package.json' with { type: 'json' }
+
 export type Session = { server: string; token: string; userId: string }
 export type BookUserData = { Played?: boolean; PlaybackPositionTicks?: number; IsFavorite?: boolean }
 
@@ -91,7 +93,7 @@ function authorization(token?: string) {
       // A temporary identifier is sufficient when storage is unavailable.
     }
   }
-  return `MediaBrowser Client="Pagefin", Device="Browser", DeviceId="${deviceId}", Version="1.0.0"` +
+  return `MediaBrowser Client="Pagefin", Device="Browser", DeviceId="${deviceId}", Version="${appPackage.version}"` +
     (token ? `, Token="${encodeURIComponent(token)}"` : '')
 }
 
@@ -123,6 +125,24 @@ export async function signIn(url: string, username: string, password: string, si
   const data = await response.json()
   if (!data.AccessToken || !data.User?.Id) throw new Error('Jellyfin did not return a user session.')
   return { server, token: data.AccessToken, userId: data.User.Id }
+}
+
+export async function getUserProfile(session: Session, signal: AbortSignal) {
+  const response = await request(session.server, `/Users/${encodeURIComponent(session.userId)}`, session.token, { signal })
+  return await response.json() as { Name?: string; PrimaryImageTag?: string }
+}
+
+export async function getUserAvatar(session: Session, tag: string, signal: AbortSignal) {
+  const query = new URLSearchParams({ userId: session.userId, tag })
+  try {
+    const response = await request(session.server, `/UserImage?${query}`, session.token, { signal })
+    return await response.blob()
+  } catch (error) {
+    if (!(error instanceof Error) || !/HTTP (404|405)\.$/.test(error.message)) throw error
+    const legacyQuery = new URLSearchParams({ tag })
+    const response = await request(session.server, `/Users/${encodeURIComponent(session.userId)}/Images/Primary?${legacyQuery}`, session.token, { signal })
+    return await response.blob()
+  }
 }
 
 export async function listBooks(session: Session, signal: AbortSignal) {

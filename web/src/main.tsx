@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, BookCheck, BookmarkMinus, BookmarkPlus, BookOpen, Check, Download, LayoutGrid, List, Pencil, RefreshCw, RotateCcw, Rows2, Rows3, Rows4, Search, SlidersHorizontal } from 'lucide-react'
 import {
   bookDownload, coverURL, formatOf, getBookDetails, listBooks, loadServer, loadSession, message, readingPercent, saveSession, setPlayed, setReadingProgress, signIn,
@@ -135,6 +135,7 @@ function loadTableDensity(): TableDensity {
 }
 
 function LibraryStatistics({ books }: { books: Book[] }) {
+  const dialog = useRef<HTMLDialogElement>(null)
   const { read, authorCount, genreCount, formats } = useMemo(() => {
     let read = 0
     const authorNames = new Set<string>()
@@ -152,30 +153,36 @@ function LibraryStatistics({ books }: { books: Book[] }) {
   const total = books.length
   const percent = total ? Math.round(read / total * 100) : 0
 
-  return <details className="library-statistics">
-    <summary>Library statistics</summary>
-    <div className="statistics-content">
-      <dl className="statistics-totals">
-        <div><dt>Books</dt><dd>{total.toLocaleString()}</dd></div>
-        <div><dt>Read</dt><dd>{read.toLocaleString()}</dd></div>
-        <div><dt>Unread</dt><dd>{(total - read).toLocaleString()}</dd></div>
-        <div><dt>Authors</dt><dd>{authorCount.toLocaleString()}</dd></div>
-        <div><dt>Genres</dt><dd>{genreCount.toLocaleString()}</dd></div>
-      </dl>
-      {total > 0 && <div className="statistics-progress">
-        <label htmlFor="library-read-progress">{percent}% of books read</label>
-        <meter id="library-read-progress" min={0} max={total} value={read} />
-      </div>}
-      {formats.size > 0 && <div>
-        <h2>File formats</h2>
-        <dl className="statistics-formats">
-          {[...formats].sort(([a, aCount], [b, bCount]) => bCount - aCount || a.localeCompare(b)).map(([format, count]) =>
-            <div key={format}><dt>{format}</dt><dd>{count.toLocaleString()}</dd></div>
-          )}
+  return <>
+    <button aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>Statistics</button>
+    <dialog ref={dialog} className="library-statistics" aria-labelledby="statistics-title">
+      <div className="statistics-heading">
+        <h2 id="statistics-title">Library statistics</h2>
+        <form method="dialog"><button>Close</button></form>
+      </div>
+      <div className="statistics-content">
+        <dl className="statistics-totals">
+          <div><dt>Books</dt><dd>{total.toLocaleString()}</dd></div>
+          <div><dt>Read</dt><dd>{read.toLocaleString()}</dd></div>
+          <div><dt>Unread</dt><dd>{(total - read).toLocaleString()}</dd></div>
+          <div><dt>Authors</dt><dd>{authorCount.toLocaleString()}</dd></div>
+          <div><dt>Genres</dt><dd>{genreCount.toLocaleString()}</dd></div>
         </dl>
-      </div>}
-    </div>
-  </details>
+        {total > 0 && <div className="statistics-progress">
+          <label htmlFor="library-read-progress">{percent}% of books read</label>
+          <meter id="library-read-progress" min={0} max={total} value={read} />
+        </div>}
+        {formats.size > 0 && <div>
+          <h2>File formats</h2>
+          <dl className="statistics-formats">
+            {[...formats].sort(([a, aCount], [b, bCount]) => bCount - aCount || a.localeCompare(b)).map(([format, count]) =>
+              <div key={format}><dt>{format}</dt><dd>{count.toLocaleString()}</dd></div>
+            )}
+          </dl>
+        </div>}
+      </div>
+    </dialog>
+  </>
 }
 
 function ProgressEditor({ book, disabled, onSave }: { book: Book; disabled: boolean; onSave: (percent: number) => Promise<boolean> }) {
@@ -450,30 +457,14 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
 
   return (
     <div className="shell">
-      <header className="topbar"><Brand /><button onClick={onSignOut}>Sign out</button></header>
+      <header className="topbar">
+        <Brand />
+        <nav className="topbar-actions" aria-label="Pagefin menu">
+          {(books.length > 0 || (!loading && !loadError)) && <LibraryStatistics books={books} />}
+          <button onClick={onSignOut}>Sign out</button>
+        </nav>
+      </header>
       <main className="library" id="library">
-        <section className="library-heading">
-          <div>
-            <h1>Library</h1>
-            <p><span className="library-count">{filtering ? `${visible.length} of ${books.length}` : books.length}</span> {books.length === 1 ? 'book' : 'books'} <span aria-hidden="true">·</span> {new URL(session.server).host}</p>
-          </div>
-          <div className="library-controls">
-            {view === 'table' && <div className="view-switch" role="group" aria-label="Row size">
-              {densityOptions.map(value => {
-                const { label, icon: Icon } = tableDensities[value]
-                return <button key={value} aria-label={label} title={label} aria-pressed={density === value} onClick={() => changeDensity(value)}>
-                  <Icon size={17} aria-hidden="true" />
-                </button>
-              })}
-            </div>}
-            <nav className="view-switch" aria-label="Library view">
-              <button aria-label="Table view" title="Table view" aria-pressed={view === 'table'} onClick={() => setView('table')}><List size={17} /></button>
-              <button aria-label="Cover grid" title="Cover grid" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><LayoutGrid size={17} /></button>
-            </nav>
-            <button aria-label="Refresh library" title="Refresh library" disabled={loading || !!active} onClick={() => setRevision(value => value + 1)}><RefreshCw size={16} /></button>
-          </div>
-        </section>
-        {(books.length > 0 || (!loading && !loadError)) && <LibraryStatistics books={books} />}
         {(books.length > 0 || (!loading && !loadError)) && <section className="currently-reading" aria-labelledby="currently-reading-title">
           <h2 id="currently-reading-title">Currently reading ({currentlyReading.length})</h2>
           {currentlyReading.length ? <ul>
@@ -519,6 +510,21 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
             })}
             {filtering && <button onClick={() => { setFilters(defaultFilters); setSearch('') }}>Clear filters</button>}
           </div>}
+          <div className="library-controls">
+            {view === 'table' && <div className="view-switch" role="group" aria-label="Row size">
+              {densityOptions.map(value => {
+                const { label, icon: Icon } = tableDensities[value]
+                return <button key={value} aria-label={label} title={label} aria-pressed={density === value} onClick={() => changeDensity(value)}>
+                  <Icon size={17} aria-hidden="true" />
+                </button>
+              })}
+            </div>}
+            <nav className="view-switch" aria-label="Library view">
+              <button aria-label="Table view" title="Table view" aria-pressed={view === 'table'} onClick={() => setView('table')}><List size={17} /></button>
+              <button aria-label="Cover grid" title="Cover grid" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><LayoutGrid size={17} /></button>
+            </nav>
+            <button aria-label="Refresh library" title="Refresh library" disabled={loading || !!active} onClick={() => setRevision(value => value + 1)}><RefreshCw size={16} /></button>
+          </div>
         </div>
         {loadError && <p className="notice error" role="alert">{loadError}</p>}
         {actionError && <p className="notice error" role="alert">{actionError}</p>}

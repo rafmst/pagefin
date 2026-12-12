@@ -11,6 +11,7 @@ import '@fontsource-variable/inter'
 import '@fontsource-variable/crimson-pro'
 import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/600.css'
+import WebBookSearch, { webBookSearchFromURL, webBookSearchHref } from './WebBookSearch'
 import './styles.css'
 
 const Reader = lazy(() => import('./Reader'))
@@ -173,8 +174,8 @@ function LibraryStatistics({ books }: { books: Book[] }) {
 
   return <>
     <button aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>Statistics</button>
-    <dialog ref={dialog} className="library-statistics" aria-labelledby="statistics-title">
-      <div className="statistics-heading">
+    <dialog ref={dialog} className="pagefin-dialog" aria-labelledby="statistics-title">
+      <div className="dialog-heading">
         <h2 id="statistics-title">Library statistics</h2>
         <form method="dialog"><button>Close</button></form>
       </div>
@@ -230,6 +231,20 @@ function ProgressEditor({ book, disabled, onSave }: { book: Book; disabled: bool
   </form>
 }
 
+function CurrentReadingProgress({ book, disabled, onSave }: Parameters<typeof ProgressEditor>[0]) {
+  const percent = readingPercent(book)
+  if (percent === undefined) {
+    return <p>{book.UserData?.PlaybackPositionTicks ? 'Reading position saved in Jellyfin' : '0% read'}</p>
+  }
+  return <>
+    <ReadingProgressBar book={book} percent={percent} showPercent />
+    <details className="current-read-edit">
+      <summary><Pencil size={14} aria-hidden="true" /> Edit progress</summary>
+      <ProgressEditor book={book} disabled={disabled} onSave={onSave} />
+    </details>
+  </>
+}
+
 function Library({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
   const startedBooksKey = `pagefin-started-books-v1:${JSON.stringify([session.server, session.userId])}`
   const [startedBooks, setStartedBooks] = useState<string[]>(() => {
@@ -243,6 +258,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
   const [books, setBooks] = useState<Book[]>([])
   const [reader, setReader] = useState<Book>()
   const [detailId, setDetailId] = useState(bookIdFromURL)
+  const [webSearch, setWebSearch] = useState(() => webBookSearchFromURL(location.hash))
   const [authorPage, setAuthorPage] = useState(authorFromURL)
   const [detail, setDetail] = useState<{ id: string; book?: BookDetails; error?: string }>()
   const [librarySearch, setLibrarySearch] = useState('')
@@ -279,6 +295,9 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
   useEffect(() => {
     function route() {
       const nextAuthor = authorFromURL()
+      const nextWebSearch = webBookSearchFromURL(location.hash)
+      setWebSearch(nextWebSearch)
+      if (nextWebSearch !== undefined) window.scrollTo(0, 0)
       setDetailId(bookIdFromURL())
       setAuthorPage(nextAuthor)
       if (nextAuthor) {
@@ -422,6 +441,11 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     </div>
   }
 
+  if (webSearch !== undefined) return <div className="shell">
+    <header className="topbar"><Brand /></header>
+    <WebBookSearch key={webSearch} initialQuery={webSearch} books={books} libraryLoading={loading} libraryError={loadError} />
+  </div>
+
   if (detailId) {
     const result = detail?.id === detailId ? detail : undefined
     const listed = books.find(book => book.Id === detailId)
@@ -429,7 +453,12 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     const names = book ? authors(book) : []
 
     return <div className="shell">
-      <header className="topbar"><Brand /></header>
+      <header className="topbar">
+        <Brand />
+        <nav className="topbar-actions" aria-label="Pagefin menu">
+          <a href={webBookSearchHref(book ? [book.Name, ...names].join(' ') : '')}>Search the web</a>
+        </nav>
+      </header>
       <main className="library detail-page">
         <a className="library-back" href="#library"><ArrowLeft size={15} /> Library</a>
         {!result && <p className="notice" role="status">Loading book details…</p>}
@@ -437,14 +466,18 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
         {actionError && <p className="notice error" role="alert">{actionError}</p>}
         {progressStatus && <p className="notice" role="status">{progressStatus}</p>}
         {book && <article className="book-detail">
-          <div className="detail-jacket"><Cover key={book.Id} session={session} book={book} /></div>
+          <div className="detail-sidebar">
+            <div className="detail-jacket"><Cover key={book.Id} session={session} book={book} /></div>
+            {result?.book && isCurrentlyReading(book) && <div className="detail-progress">
+              <CurrentReadingProgress key={book.Id} book={book} disabled={loading || !!active}
+                onSave={percent => saveProgress(book, percent)} />
+            </div>}
+          </div>
           <div className="detail-copy">
             <h1>{book.Name}</h1>
             {names.length > 0 && <p className="detail-author"><AuthorLinks names={names} /></p>}
             {book.UserData?.Played && <span className="read-label"><Check size={14} /> Read</span>}
             {bookActions(book, true, !result)}
-            {result?.book && <ProgressEditor key={book.Id} book={book} disabled={loading || !!active}
-              onSave={percent => saveProgress(book, percent)} />}
             {result?.book && <BookOverview book={result.book} />}
           </div>
         </article>}
@@ -505,6 +538,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
       <header className="topbar">
         <Brand />
         <nav className="topbar-actions" aria-label="Pagefin menu">
+          <a href={webBookSearchHref()}>Search the web</a>
           {(books.length > 0 || (!loading && !loadError)) && <LibraryStatistics books={books} />}
           <button onClick={onSignOut}>Sign out</button>
         </nav>
@@ -519,7 +553,6 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
           <h2 id="currently-reading-title">Currently reading ({currentlyReading.length})</h2>
           {currentlyReading.length ? <ul>
             {currentlyReading.map(book => {
-              const percent = readingPercent(book)
               const names = authors(book)
               const href = `#book/${encodeURIComponent(book.Id)}`
               return <li key={book.Id}>
@@ -527,13 +560,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
                 <div className="current-read-book">
                   <a href={href}>{book.Name}</a>
                   {names.length > 0 && <p><AuthorLinks names={names} /></p>}
-                  {percent !== undefined ? <>
-                    <ReadingProgressBar book={book} percent={percent} showPercent />
-                    <details className="current-read-edit">
-                      <summary><Pencil size={14} aria-hidden="true" /> Edit progress</summary>
-                      <ProgressEditor book={book} disabled={loading || !!active} onSave={percent => saveProgress(book, percent)} />
-                    </details>
-                  </> : <p>{book.UserData?.PlaybackPositionTicks ? 'Reading position saved in Jellyfin' : '0% read'}</p>}
+                  <CurrentReadingProgress book={book} disabled={loading || !!active} onSave={percent => saveProgress(book, percent)} />
                 </div>
               </li>
             })}

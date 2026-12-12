@@ -392,6 +392,8 @@ input { background: var(--paper); border: 1px solid var(--line); color: var(--in
 
 .library-filters { display: flex; align-items: center; gap: .4rem; min-width: 0; }
 .library-filters > button { flex: none; }
+.favorites-filter[aria-pressed="true"],
+.favorites-filter[aria-pressed="true"]:hover:enabled { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .dropdown { max-width: min(100%, 13rem); min-width: 0; position: relative; }
 .dropdown .dropdown-trigger {
   background: var(--paper);

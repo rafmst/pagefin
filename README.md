@@ -20,6 +20,7 @@ The screenshots use a sample library.
 
 - Browse books in a cover grid or a table with Normal, Spacious, and Compact row sizes.
 - Search by title or author, and filter by read status, author, or genre.
+- Add or remove Jellyfin favorites with the star action, filter the library to favorites, and see the total in Statistics.
 - Open a book’s detail page for its description, publication details, genres, community rating, and ISBN when Jellyfin supplies them.
 - Download the original file or read EPUB and PDF books in the app. Adjust EPUB fonts, PDF zoom, and the reader’s Light, Sepia, or Dark mode.
 - See chapter progress and whole-book percentage while reading. PDFs show chapter progress when chapter bookmarks are available.

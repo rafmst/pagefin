@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, BookOpen, Check, LayoutGrid, List, Pencil, Rows2, Rows3, Rows4, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, BookOpen, Check, LayoutGrid, List, Pencil, Rows2, Rows3, Rows4, Search, SlidersHorizontal, Star } from 'lucide-react'
 import { DownloadIcon, MarkReadIcon, MarkUnreadIcon, ReadIcon, StartReadingIcon, StopReadingIcon } from './BookActionIcons'
 import {
-  bookDownload, coverURL, formatOf, getBookDetails, listBooks, loadServer, loadSession, message, readingPercent, saveSession, setPlayed, setReadingProgress, signIn,
+  bookDownload, coverURL, formatOf, getBookDetails, listBooks, loadServer, loadSession, message, readingPercent, saveSession, setFavorite, setPlayed, setReadingProgress, signIn,
   type Book, type BookDetails, type BookUserData, type Session,
 } from './api'
 import Dropdown, { type DropdownOption } from './Dropdown'
@@ -126,8 +126,7 @@ function BookOverview({ book }: { book: BookDetails }) {
   </>
 }
 
-const defaultFilters = { status: '', author: '', genre: '' }
-type BookFilters = typeof defaultFilters
+const defaultFilters = { status: '', author: '', genre: '', favorites: false }
 
 const tableDensities = {
   spacious: { label: 'Spacious rows', icon: Rows2 },
@@ -155,19 +154,21 @@ function loadTableDensity(): TableDensity {
 
 function LibraryStatistics({ books }: { books: Book[] }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const { read, authorCount, genreCount, formats } = useMemo(() => {
+  const { read, favorites, authorCount, genreCount, formats } = useMemo(() => {
     let read = 0
+    let favorites = 0
     const authorNames = new Set<string>()
     const genres = new Set<string>()
     const formats = new Map<string, number>()
     for (const book of books) {
       if (book.UserData?.Played === true) read++
+      if (book.UserData?.IsFavorite === true) favorites++
       for (const author of authors(book).filter(Boolean)) authorNames.add(author)
       for (const genre of (book.Genres ?? []).filter(Boolean)) genres.add(genre)
       const format = formatOf(book).toUpperCase() || 'Unknown'
       formats.set(format, (formats.get(format) ?? 0) + 1)
     }
-    return { read, authorCount: authorNames.size, genreCount: genres.size, formats }
+    return { read, favorites, authorCount: authorNames.size, genreCount: genres.size, formats }
   }, [books])
   const total = books.length
   const percent = total ? Math.round(read / total * 100) : 0
@@ -184,6 +185,7 @@ function LibraryStatistics({ books }: { books: Book[] }) {
           <div><dt>Books</dt><dd>{total.toLocaleString()}</dd></div>
           <div><dt>Read</dt><dd>{read.toLocaleString()}</dd></div>
           <div><dt>Unread</dt><dd>{(total - read).toLocaleString()}</dd></div>
+          <div><dt>Favorites</dt><dd>{favorites.toLocaleString()}</dd></div>
           <div><dt>Authors</dt><dd>{authorCount.toLocaleString()}</dd></div>
           <div><dt>Genres</dt><dd>{genreCount.toLocaleString()}</dd></div>
         </dl>
@@ -273,7 +275,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
-  const [progressStatus, setProgressStatus] = useState('')
+  const [actionStatus, setActionStatus] = useState('')
   const [active, setActive] = useState<string>()
   const [lifetime] = useState(() => new AbortController())
 
@@ -307,7 +309,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
       }
       setReader(undefined)
       setActionError('')
-      setProgressStatus('')
+      setActionStatus('')
     }
     window.addEventListener('hashchange', route)
     return () => window.removeEventListener('hashchange', route)
@@ -354,7 +356,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
 
   async function saveProgress(book: Book, percent: number, action?: 'start' | 'reset') {
     setActionError('')
-    setProgressStatus('')
+    setActionStatus('')
     setActive(book.Id + 'progress')
     try {
       const userData = await setReadingProgress(session, book, percent, lifetime.signal)
@@ -362,9 +364,9 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
         updateBookUserData(book, userData)
         rememberStartedBook(book.Id, action === 'start' || (startedBooks.includes(book.Id) && percent > 0 && percent < 100))
         const saved = readingPercent({ ...book, UserData: userData })
-        if (action === 'start') setProgressStatus(`Marked ${book.Name} as currently reading at 0%.`)
-        else if (action === 'reset') setProgressStatus(`Reset reading progress for ${book.Name}.`)
-        else if (saved !== undefined) setProgressStatus(`Saved ${book.Name} at ${Number(saved.toFixed(2))}%.`)
+        if (action === 'start') setActionStatus(`Marked ${book.Name} as currently reading at 0%.`)
+        else if (action === 'reset') setActionStatus(`Reset reading progress for ${book.Name}.`)
+        else if (saved !== undefined) setActionStatus(`Saved ${book.Name} at ${Number(saved.toFixed(2))}%.`)
         return true
       }
     } catch (failure) {
@@ -375,8 +377,9 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     return false
   }
 
-  async function act(book: Book, action: 'download' | 'played') {
+  async function act(book: Book, action: 'download' | 'played' | 'favorite') {
     setActionError('')
+    setActionStatus('')
     setActive(book.Id + action)
     try {
       if (action === 'played') {
@@ -384,6 +387,12 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
         if (!lifetime.signal.aborted) {
           updateBookUserData(book, userData)
           rememberStartedBook(book.Id, false)
+        }
+      } else if (action === 'favorite') {
+        const userData = await setFavorite(session, book, !book.UserData?.IsFavorite, lifetime.signal)
+        if (!lifetime.signal.aborted) {
+          updateBookUserData(book, userData)
+          setActionStatus(userData.IsFavorite ? `Added ${book.Name} to favorites.` : `Removed ${book.Name} from favorites.`)
         }
       } else {
         const response = await bookDownload(session, book, lifetime.signal)
@@ -418,6 +427,8 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     const downloadLabel = active === book.Id + 'download' ? 'Downloading…' : 'Download'
     const playedLabel = active === book.Id + 'played' ? 'Updating…' : played ? 'Mark as unfinished' : 'Mark as finished'
     const PlayedIcon = played ? MarkUnreadIcon : MarkReadIcon
+    const favorite = book.UserData?.IsFavorite === true
+    const favoriteLabel = favorite ? 'Remove from favorites' : 'Add to favorites'
     const currentlyReading = isCurrentlyReading(book)
     const readingLabel = currentlyReading ? 'Stop reading/reset' : 'Mark as currently reading'
     const ReadingIcon = currentlyReading ? StopReadingIcon : StartReadingIcon
@@ -437,6 +448,10 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
       <button disabled={!!active} onClick={() => void act(book, 'download')}
         aria-label={`${downloadLabel} ${book.Name}`} data-tooltip={downloadLabel}>
         <DownloadIcon size={16} aria-hidden="true" /><span>{downloadLabel}</span>
+      </button>
+      <button disabled={pending || loading || !!active} onClick={() => void act(book, 'favorite')}
+        aria-label={`Favorite · ${book.Name}`} aria-pressed={favorite} data-tooltip={favoriteLabel}>
+        <Star size={16} fill={favorite ? 'currentColor' : 'none'} aria-hidden="true" /><span>{favoriteLabel}</span>
       </button>
     </div>
   }
@@ -464,7 +479,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
         {!result && <p className="notice" role="status">Loading book details…</p>}
         {result?.error && <p className="notice error" role="alert">{result.error}</p>}
         {actionError && <p className="notice error" role="alert">{actionError}</p>}
-        {progressStatus && <p className="notice" role="status">{progressStatus}</p>}
+        {actionStatus && <p className="notice" role="status">{actionStatus}</p>}
         {book && <article className="book-detail">
           <div className="detail-sidebar">
             <div className="detail-jacket"><Cover key={book.Id} session={session} book={book} /></div>
@@ -487,12 +502,12 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
 
   const authorBooks = authorPage ? books.filter(book => authors(book).includes(authorPage)) : books
   const filter = search.trim().toLocaleLowerCase()
-  const filtering = Boolean(filter || filters.status || filters.genre || (!authorPage && filters.author))
+  const filtering = Boolean(filter || filters.status || filters.genre || filters.favorites || (!authorPage && filters.author))
   const filterOptions = [
     { key: 'author', label: 'Author', options: books.flatMap(authors) },
     { key: 'genre', label: 'Genre', options: authorBooks.flatMap(book => book.Genres ?? []) },
   ] as const
-  function updateFilter(key: keyof BookFilters, value: string) {
+  function updateFilter(key: 'status' | 'author' | 'genre', value: string) {
     setFilters(current => ({ ...current, [key]: value }))
   }
   const visible = authorBooks
@@ -502,6 +517,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
         && (!filters.status || played === (filters.status === 'read'))
         && (authorPage || !filters.author || authors(book).includes(filters.author))
         && (!filters.genre || book.Genres?.includes(filters.genre))
+        && (!filters.favorites || book.UserData?.IsFavorite === true)
     })
     .sort((a, b) => Number(a.UserData?.Played === true) - Number(b.UserData?.Played === true))
 
@@ -582,6 +598,10 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
                 ]}
                 onChange={value => updateFilter(key, value)} />
             })}
+            <button className="favorites-filter" aria-pressed={filters.favorites}
+              onClick={() => setFilters(current => ({ ...current, favorites: !current.favorites }))}>
+              <Star size={14} fill={filters.favorites ? 'currentColor' : 'none'} aria-hidden="true" /> Favorites
+            </button>
             {filtering && <button onClick={() => { setFilters(defaultFilters); setSearch('') }}>Clear filters</button>}
           </div>}
           <div className="library-controls">
@@ -601,7 +621,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
         </div>
         {loadError && <p className="notice error" role="alert">{loadError}</p>}
         {actionError && <p className="notice error" role="alert">{actionError}</p>}
-        {progressStatus && <p className="notice" role="status">{progressStatus}</p>}
+        {actionStatus && <p className="notice" role="status">{actionStatus}</p>}
         {loading && <p className="notice" role="status">Loading books…</p>}
         {!loading && !loadError && !visible.length && <p className="notice">{filtering ? 'No books match your filters.'
           : authorPage ? 'No books by this author in your library.' : 'Jellyfin returned no books for this account.'}</p>}

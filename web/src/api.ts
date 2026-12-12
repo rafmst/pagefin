@@ -1,5 +1,5 @@
 export type Session = { server: string; token: string; userId: string }
-export type BookUserData = { Played?: boolean; PlaybackPositionTicks?: number }
+export type BookUserData = { Played?: boolean; PlaybackPositionTicks?: number; IsFavorite?: boolean }
 
 export type Book = {
   Id: string
@@ -211,16 +211,24 @@ export async function setReadingProgress(session: Session, book: Book, percent: 
   return await response.json() as BookUserData
 }
 
-export async function setPlayed(session: Session, book: Book, played: boolean, signal: AbortSignal) {
+export function setPlayed(session: Session, book: Book, played: boolean, signal: AbortSignal) {
+  return setUserItemFlag(session, book, 'PlayedItems', played, signal)
+}
+
+export function setFavorite(session: Session, book: Book, favorite: boolean, signal: AbortSignal) {
+  return setUserItemFlag(session, book, 'FavoriteItems', favorite, signal)
+}
+
+async function setUserItemFlag(session: Session, book: Book, collection: 'PlayedItems' | 'FavoriteItems', enabled: boolean, signal: AbortSignal) {
   const item = encodeURIComponent(book.Id)
-  const options = { method: played ? 'POST' : 'DELETE', signal }
-  const path = `/UserPlayedItems/${item}?userId=${encodeURIComponent(session.userId)}`
+  const options = { method: enabled ? 'POST' : 'DELETE', signal }
+  const path = `/User${collection}/${item}?userId=${encodeURIComponent(session.userId)}`
   try {
     const response = await request(session.server, path, session.token, options)
     return await response.json() as BookUserData
   } catch (error) {
     if (!(error instanceof Error) || !/HTTP (404|405)\.$/.test(error.message)) throw error
-    const response = await request(session.server, `/Users/${encodeURIComponent(session.userId)}/PlayedItems/${item}`, session.token, options)
+    const response = await request(session.server, `/Users/${encodeURIComponent(session.userId)}/${collection}/${item}`, session.token, options)
     return await response.json() as BookUserData
   }
 }

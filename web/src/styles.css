@@ -67,7 +67,20 @@ h1 { font-size: clamp(2rem, 5vw, 3.25rem); font-weight: 650; letter-spacing: -.0
 .signin label { display: grid; font-size: .8125rem; font-weight: 600; gap: .25rem; }
 input { background: var(--paper); border: 1px solid var(--line); color: var(--ink); min-height: 34px; padding: .35rem .6rem; width: 100%; }
 .library { margin: auto; max-width: 73rem; padding: clamp(1rem, 3vw, 2rem); }
-.topbar-actions { display: flex; gap: .4rem; }
+.topbar-actions { display: flex; gap: .85rem; }
+.topbar-actions > button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  padding-inline: .15rem;
+}
+.topbar-actions > button:hover:enabled,
+.topbar-actions > button:focus-visible {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.topbar-actions > button:focus-visible { outline-color: currentColor; }
 .library-controls { align-items: center; display: flex; flex: none; gap: .35rem; }
 .library-controls > button { border-color: transparent; background: transparent; }
 .view-switch { background: var(--paper); border: 1px solid var(--rule); display: flex; }

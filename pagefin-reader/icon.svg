@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 256 256">
   <title>Pagefin</title>
-  <rect width="256" height="256" rx="52" fill="#204839"/>
-  <path fill="#f8e9ba" transform="translate(21 24) scale(.84)" d="M25 65c43 0 74 18 92 53v83c-23-28-53-42-92-43Z M139 201v-83c15-39 46-63 92-73v94c-39 12-69 33-92 62Z"/>
+  <rect width="256" height="256" fill="#204839"/>
+  <path fill="#f8e9ba" d="M56 62 120 96V194L56 160Z M200 62 136 96V194L200 160Z"/>
 </svg>

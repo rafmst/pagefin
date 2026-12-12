@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, BookOpen, Check, LayoutGrid, List, Pencil, RefreshCw, Rows2, Rows3, Rows4, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, BookOpen, Check, LayoutGrid, List, Pencil, Rows2, Rows3, Rows4, Search, SlidersHorizontal } from 'lucide-react'
 import { DownloadIcon, MarkReadIcon, MarkUnreadIcon, ReadIcon, StartReadingIcon, StopReadingIcon } from './BookActionIcons'
 import {
   bookDownload, coverURL, formatOf, getBookDetails, listBooks, loadServer, loadSession, message, readingPercent, saveSession, setPlayed, setReadingProgress, signIn,
@@ -203,6 +203,13 @@ function LibraryStatistics({ books }: { books: Book[] }) {
   </>
 }
 
+function ReadingProgressBar({ book, percent, showPercent = false }: { book: Book; percent: number; showPercent?: boolean }) {
+  return <div className="current-read-progress">
+    <progress value={percent} max={100} aria-label={`Reading progress for ${book.Name}`} />
+    {showPercent && <span>{Number(percent.toFixed(2))}%</span>}
+  </div>
+}
+
 function ProgressEditor({ book, disabled, onSave }: { book: Book; disabled: boolean; onSave: (percent: number) => Promise<boolean> }) {
   const percent = readingPercent(book)
   if (percent === undefined) return formatOf(book) === 'pdf' ? <p>Percentage editing requires a page count from Jellyfin.</p> : null
@@ -247,7 +254,6 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [view, setView] = useState<'table' | 'grid'>('table')
   const [density, setDensity] = useState(loadTableDensity)
-  const [revision, setRevision] = useState(0)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
@@ -268,7 +274,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
       if (!controller.signal.aborted) setLoading(false)
     })
     return () => controller.abort()
-  }, [session, revision])
+  }, [session])
 
   useEffect(() => {
     function route() {
@@ -474,16 +480,21 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     const cover = <a className="book-link book-cover-link" href={href} aria-label={`View ${book.Name}`} tabIndex={-1}>
       <Cover session={session} book={book} />
     </a>
-    const readBadge = played && <span className="read-badge"><Check size={13} aria-hidden="true" /> Read</span>
+    const percent = readingPercent(book) ?? (book.UserData?.PlaybackPositionTicks ? undefined : 0)
+    const status = played
+      ? <span className="read-badge"><Check size={13} aria-hidden="true" /> Read</span>
+      : isCurrentlyReading(book) && (percent === undefined
+        ? <span className="read-label">Currently reading</span>
+        : <ReadingProgressBar book={book} percent={percent} />)
     const info = <div className="book-info">
       <h2><a className="book-link" href={href}>{book.Name}</a></h2>
       {names.length > 0 && <p><AuthorLinks names={names} /></p>}
-      {view === 'grid' && readBadge}
+      {view === 'grid' && status}
     </div>
     return view === 'table'
       ? <tr role="row" key={book.Id}>
           <td role="cell"><div className="table-book">{cover}{info}</div></td>
-          <td role="cell" className="table-status">{readBadge}</td>
+          <td role="cell" className="table-status">{status}</td>
           <td role="cell" className="table-actions">{bookActions(book)}</td>
         </tr>
       : <li className="book" key={book.Id}>{cover}{info}{bookActions(book)}</li>
@@ -517,10 +528,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
                   <a href={href}>{book.Name}</a>
                   {names.length > 0 && <p><AuthorLinks names={names} /></p>}
                   {percent !== undefined ? <>
-                    <div className="current-read-progress">
-                      <progress value={percent} max={100} aria-label={`Reading progress for ${book.Name}`} />
-                      <span>{Number(percent.toFixed(2))}%</span>
-                    </div>
+                    <ReadingProgressBar book={book} percent={percent} showPercent />
                     <details className="current-read-edit">
                       <summary><Pencil size={14} aria-hidden="true" /> Edit progress</summary>
                       <ProgressEditor book={book} disabled={loading || !!active} onSave={percent => saveProgress(book, percent)} />
@@ -562,7 +570,6 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
               <button aria-label="Table view" title="Table view" aria-pressed={view === 'table'} onClick={() => setView('table')}><List size={17} /></button>
               <button aria-label="Cover grid" title="Cover grid" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><LayoutGrid size={17} /></button>
             </nav>
-            <button aria-label="Refresh library" title="Refresh library" disabled={loading || !!active} onClick={() => setRevision(value => value + 1)}><RefreshCw size={16} /></button>
           </div>
         </div>
         {loadError && <p className="notice error" role="alert">{loadError}</p>}

@@ -82,7 +82,6 @@ input { background: var(--paper); border: 1px solid var(--line); color: var(--in
 }
 .topbar-actions > button:focus-visible { outline-color: currentColor; }
 .library-controls { align-items: center; display: flex; flex: none; gap: .35rem; }
-.library-controls > button { border-color: transparent; background: transparent; }
 .view-switch { background: var(--paper); border: 1px solid var(--rule); display: flex; }
 .view-switch button { background: transparent; border-color: transparent; color: var(--muted); min-height: 32px; padding: .25rem .55rem; }
 .view-switch button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
@@ -112,11 +111,13 @@ input { background: var(--paper); border: 1px solid var(--line); color: var(--in
 .current-read-book > a:hover { text-decoration: underline; }
 .currently-reading p { color: var(--muted); }
 .current-read-progress { align-items: center; display: flex; gap: .5rem; margin-top: .35rem; max-width: 23rem; }
-.current-read-progress progress { appearance: none; background: var(--subtle); border: 0; border-radius: 0; flex: 1; height: .65rem; min-width: 0; overflow: hidden; }
-.current-read-progress progress::-webkit-progress-bar { background: var(--subtle); }
+.current-read-progress progress { appearance: none; background: #aaa; border: 0; border-radius: 0; flex: 1; height: .45rem; min-width: 0; overflow: hidden; }
+.current-read-progress progress::-webkit-progress-bar { background: inherit; }
 .current-read-progress progress::-webkit-progress-value { background: var(--ink); }
 .current-read-progress progress::-moz-progress-bar { background: var(--ink); }
 .current-read-progress span { font: .75rem var(--mono); }
+.table-status .current-read-progress { margin-top: 0; max-width: 8rem; }
+.table-status .current-read-progress progress { min-width: 2.75rem; }
 .current-read-edit summary { align-items: center; cursor: pointer; display: inline-flex; gap: .3rem; list-style: none; min-height: 28px; }
 .current-read-edit summary::-webkit-details-marker { display: none; }
 .current-read-edit .progress-editor { margin-top: .3rem; }
@@ -449,7 +450,8 @@ input { background: var(--paper); border: 1px solid var(--line); color: var(--in
 .book-info .read-badge { margin-top: .3rem; }
 @media (max-width: 760px) {
   .library-toolbar { flex-wrap: wrap; }
-  .library-toolbar .search { flex-basis: 0; min-width: 0; }
+  .library-toolbar .search { flex: 1 0 100%; min-width: 0; }
+  .library-controls { margin-inline-start: auto; }
   .filter-toggle { display: inline-flex; }
   .filter-toggle[aria-expanded="true"] { background: var(--accent-wash); color: var(--accent); }
   .library-filters { display: none; }
@@ -478,7 +480,6 @@ input { background: var(--paper); border: 1px solid var(--line); color: var(--in
 @media (max-width: 420px) {
   .library-toolbar, .library-controls { gap: .25rem; }
   .library-toolbar .view-switch button { min-width: 0; padding-inline: .3rem; }
-  .library-controls > button { padding-inline: .3rem; }
 }
 @media (pointer: coarse) {
   .view-switch button { min-height: 40px; min-width: 40px; }

@@ -1,11 +1,4 @@
 const fonts = {
-  literata: { name: 'Literata', stack: '"Literata Variable", Georgia, serif' },
-  bookerly: { name: 'Bookerly (local)', stack: 'Bookerly, "Source Serif 4 Variable", Georgia, serif' },
-  baskerville: { name: 'Libre Baskerville', stack: '"Libre Baskerville Variable", Georgia, serif' },
-  lora: { name: 'Lora', stack: '"Lora Variable", Georgia, serif' },
-  merriweather: { name: 'Merriweather', stack: '"Merriweather Variable", Georgia, serif' },
-  newsreader: { name: 'Newsreader', stack: '"Newsreader Variable", Georgia, serif' },
-  crimson: { name: 'Crimson Pro', stack: '"Crimson Pro Variable", Georgia, serif' },
   atkinson: { name: 'Atkinson Hyperlegible Next', stack: '"Atkinson Hyperlegible Next Variable", system-ui, sans-serif' },
   inter: { name: 'Inter', stack: '"Inter Variable", system-ui, sans-serif' },
   mono: { name: 'IBM Plex Mono', stack: '"IBM Plex Mono", monospace' },
@@ -19,7 +12,7 @@ const modes = {
 
 export type Preferences = { font: keyof typeof fonts; size: number; mode: keyof typeof modes; zoom: number }
 
-const defaultPreferences: Preferences = { font: 'literata', size: 18, mode: 'light', zoom: 100 }
+const defaultPreferences: Preferences = { font: 'inter', size: 18, mode: 'light', zoom: 100 }
 const storageKey = (user: string) => 'pagefin.reader.' + user.toLowerCase()
 
 export function readPreferences(user: string): Preferences {

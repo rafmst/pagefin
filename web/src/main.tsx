@@ -1,33 +1,34 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowLeft, BookOpen, Check, LayoutGrid, List, Pencil, Rows2, Rows3, Rows4, Search, SlidersHorizontal, Star } from 'lucide-react'
-import { DownloadIcon, MarkReadIcon, MarkUnreadIcon, ReadIcon, StartReadingIcon, StopReadingIcon } from './BookActionIcons'
+import { ArrowLeft, BookCheck, BookOpen, BookmarkMinus, BookmarkPlus, ChartNoAxesColumn, Check, Download, LayoutGrid, List, Pencil, RotateCcw, Rows2, Rows3, Rows4, Search, SlidersHorizontal, Star, User } from 'lucide-react'
 import {
   bookDownload, coverURL, formatOf, getBookDetails, listBooks, loadServer, loadSession, message, readingPercent, saveSession, setFavorite, setPlayed, setReadingProgress, signIn,
   type Book, type BookDetails, type BookUserData, type Session,
 } from './api'
 import Dropdown, { type DropdownOption } from './Dropdown'
 import OverviewText from './OverviewText'
-import { FinderIcon, ProfileIcon, StatsIcon } from './NavigationIcons'
 import Profile from './Profile'
 import '@fontsource-variable/inter'
-import '@fontsource-variable/crimson-pro'
 import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/600.css'
 import WebBookSearch, { webBookSearchFromURL, webBookSearchHref } from './WebBookSearch'
 import './styles.css'
 
 const Reader = lazy(() => import('./Reader'))
-const logo = import.meta.env.BASE_URL + 'pagefin.svg'
 
 function Brand() {
-  return <div className="brand"><img src={logo} alt="" width="26" height="26" /> Pagefin</div>
+  return <div className="brand">
+    <svg xmlns="http://www.w3.org/2000/svg" width="22" height="20" viewBox="54 60 148 136" aria-hidden="true">
+      <path fill="#f8e9ba" d="M56 62 120 96V194L56 160Z M200 62 136 96V194L200 160Z" />
+    </svg>
+    Pagefin
+  </div>
 }
 
 const destinations = [
-  { id: 'library', label: 'My books', href: '#library', icon: ReadIcon },
-  { id: 'stats', label: 'Stats', href: '#stats', icon: StatsIcon },
-  { id: 'finder', label: 'Finder', href: '#web-search', icon: FinderIcon },
-  { id: 'profile', label: 'Profile', href: '#profile', icon: ProfileIcon },
+  { id: 'library', label: 'My books', href: '#library', icon: BookOpen },
+  { id: 'stats', label: 'Stats', href: '#stats', icon: ChartNoAxesColumn },
+  { id: 'finder', label: 'Finder', href: '#web-search', icon: Search },
+  { id: 'profile', label: 'Profile', href: '#profile', icon: User },
 ] as const
 
 function LibraryPage({ section = 'library', finderHref, children }: {
@@ -214,7 +215,7 @@ function LibraryStatistics({ books }: { books: Book[] }) {
     </dl>
     {total > 0 && <div className="statistics-progress">
       <label htmlFor="library-read-progress">{percent}% of books read</label>
-      <meter id="library-read-progress" min={0} max={total} value={read} />
+      <progress id="library-read-progress" max={total} value={read} />
     </div>}
     {formats.size > 0 && <div>
       <h2>File formats</h2>
@@ -323,7 +324,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
       setWebSearch(nextWebSearch)
       const nextPage = location.hash.slice(1)
       setAccountPage(nextPage)
-      if (nextWebSearch !== undefined || nextPage === 'stats' || nextPage === 'profile') window.scrollTo(0, 0)
+      if (nextWebSearch !== undefined || ['library', 'stats', 'profile'].includes(nextPage)) window.scrollTo(0, 0)
       setDetailId(bookIdFromURL())
       setAuthorPage(nextAuthor)
       if (nextAuthor) {
@@ -450,12 +451,12 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     const played = book.UserData?.Played === true
     const downloadLabel = active === book.Id + 'download' ? 'Downloading…' : 'Download'
     const playedLabel = active === book.Id + 'played' ? 'Updating…' : played ? 'Mark as unfinished' : 'Mark as finished'
-    const PlayedIcon = played ? MarkUnreadIcon : MarkReadIcon
+    const PlayedIcon = played ? RotateCcw : BookCheck
     const favorite = book.UserData?.IsFavorite === true
     const favoriteLabel = favorite ? 'Remove from favorites' : 'Add to favorites'
     const currentlyReading = isCurrentlyReading(book)
     const readingLabel = currentlyReading ? 'Stop reading/reset' : 'Mark as currently reading'
-    const ReadingIcon = currentlyReading ? StopReadingIcon : StartReadingIcon
+    const ReadingIcon = currentlyReading ? BookmarkMinus : BookmarkPlus
     return <div className={expanded ? "book-actions expanded" : "book-actions"}>
       <button disabled={pending || loading || !!active}
         onClick={() => void saveProgress(book, 0, currentlyReading ? 'reset' : 'start')}
@@ -467,11 +468,11 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
         <PlayedIcon size={16} aria-hidden="true" /><span>{playedLabel}</span>
       </button>
       {readable && <button className="primary" onClick={() => setReader(book)} aria-label={`Read ${book.Name}`} data-tooltip="Read">
-        <ReadIcon size={16} aria-hidden="true" /><span>Read</span>
+        <BookOpen size={16} aria-hidden="true" /><span>Read</span>
       </button>}
       <button disabled={!!active} onClick={() => void act(book, 'download')}
         aria-label={`${downloadLabel} ${book.Name}`} data-tooltip={downloadLabel}>
-        <DownloadIcon size={16} aria-hidden="true" /><span>{downloadLabel}</span>
+        <Download size={16} aria-hidden="true" /><span>{downloadLabel}</span>
       </button>
       <button disabled={pending || loading || !!active} onClick={() => void act(book, 'favorite')}
         aria-label={`Favorite · ${book.Name}`} aria-pressed={favorite} data-tooltip={favoriteLabel}>
@@ -583,20 +584,22 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
 
   return (
     <LibraryPage>
-      <main className="library" id="library">
+      <main className="library">
         {authorPage && <div className="author-heading">
           <a className="library-back" href="#library"><ArrowLeft size={15} /> Library</a>
           <h1>{authorPage}</h1>
           {!loading && !loadError && <p>{authorBooks.length} {authorBooks.length === 1 ? 'book' : 'books'}</p>}
         </div>}
         {!authorPage && (books.length > 0 || (!loading && !loadError)) && <section className="currently-reading" aria-labelledby="currently-reading-title">
-          <h2 id="currently-reading-title">Currently reading ({currentlyReading.length})</h2>
+          <h2 id="currently-reading-title">Currently reading <span className="reading-count">{currentlyReading.length}</span></h2>
           {currentlyReading.length ? <ul>
             {currentlyReading.map(book => {
               const names = authors(book)
               const href = `#book/${encodeURIComponent(book.Id)}`
               return <li key={book.Id}>
-                <Cover session={session} book={book} />
+                <a className="current-read-cover" href={href} tabIndex={-1} aria-label={`View ${book.Name}`}>
+                  <Cover session={session} book={book} />
+                </a>
                 <div className="current-read-book">
                   <a href={href}>{book.Name}</a>
                   {names.length > 0 && <p><AuthorLinks names={names} /></p>}

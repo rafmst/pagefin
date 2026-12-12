@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
+import { User } from 'lucide-react'
 import appPackage from '../package.json' with { type: 'json' }
 import { getUserAvatar, getUserProfile, type Session } from './api'
-import { ProfileIcon } from './NavigationIcons'
 
 export default function Profile({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
   const [name, setName] = useState('')
@@ -41,7 +41,7 @@ export default function Profile({ session, onSignOut }: { session: Session; onSi
   return <div className="profile-content">
     <div className="profile-identity">
       <div className="profile-avatar" aria-hidden="true">
-        {avatar ? <img src={avatar} alt="" onError={() => setAvatar(undefined)} /> : <ProfileIcon size={29} />}
+        {avatar ? <img src={avatar} alt="" onError={() => setAvatar(undefined)} /> : <User size={29} />}
       </div>
       <h2>{name || 'Jellyfin account'}</h2>
     </div>

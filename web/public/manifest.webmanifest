@@ -6,8 +6,8 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f6f6f6",
-  "theme_color": "#111111",
+  "background_color": "#f8f4ee",
+  "theme_color": "#204839",
   "categories": ["books", "entertainment"],
   "icons": [
     { "src": "./icons/pagefin-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

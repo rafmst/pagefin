@@ -8,10 +8,7 @@ for (const name of ['cmaps', 'standard_fonts', 'wasm', 'LICENSE']) {
 
 const fontDirectory = new URL('../public/reader-fonts/', import.meta.url)
 await mkdir(fontDirectory, { recursive: true })
-const variableFonts = [
-  'atkinson-hyperlegible-next', 'crimson-pro', 'inter', 'libre-baskerville', 'literata',
-  'lora', 'merriweather', 'newsreader', 'source-serif-4',
-]
+const variableFonts = ['atkinson-hyperlegible-next', 'inter']
 const packages = [
   ...variableFonts.map(name => ({ name, scope: '@fontsource-variable', styles: ['index.css', 'wght-italic.css'] })),
   { name: 'ibm-plex-mono', scope: '@fontsource', styles: ['400.css', '400-italic.css', '700.css', '700-italic.css'] },

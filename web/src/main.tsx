@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, BookCheck, BookmarkMinus, BookmarkPlus, BookOpen, Check, Download, LayoutGrid, List, Pencil, RefreshCw, RotateCcw, Rows2, Rows3, Rows4, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, BookOpen, Check, LayoutGrid, List, Pencil, RefreshCw, Rows2, Rows3, Rows4, Search, SlidersHorizontal } from 'lucide-react'
+import { DownloadIcon, MarkReadIcon, MarkUnreadIcon, ReadIcon, StartReadingIcon, StopReadingIcon } from './BookActionIcons'
 import {
   bookDownload, coverURL, formatOf, getBookDetails, listBooks, loadServer, loadSession, message, readingPercent, saveSession, setPlayed, setReadingProgress, signIn,
   type Book, type BookDetails, type BookUserData, type Session,
@@ -362,16 +363,16 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     const played = book.UserData?.Played === true
     const downloadLabel = active === book.Id + 'download' ? 'Downloading…' : 'Download'
     const playedLabel = active === book.Id + 'played' ? 'Updating…' : played ? 'Mark as unread' : 'Mark as read'
-    const PlayedIcon = played ? RotateCcw : BookCheck
+    const PlayedIcon = played ? MarkUnreadIcon : MarkReadIcon
     const currentlyReading = isCurrentlyReading(book)
     const readingLabel = currentlyReading ? 'Stop reading/reset' : 'Mark as currently reading'
-    const ReadingIcon = currentlyReading ? BookmarkMinus : BookmarkPlus
+    const ReadingIcon = currentlyReading ? StopReadingIcon : StartReadingIcon
     return <div className={expanded ? "book-actions expanded" : "book-actions"}>
       {readable && <button className="primary" onClick={() => setReader(book)} aria-label={`Read ${book.Name}`} title="Read">
-        <BookOpen size={16} aria-hidden="true" /><span>Read</span>
+        <ReadIcon size={16} aria-hidden="true" /><span>Read</span>
       </button>}
       <button disabled={!!active} onClick={() => void act(book, 'download')} aria-label={`${downloadLabel} ${book.Name}`} title={downloadLabel}>
-        <Download size={16} aria-hidden="true" /><span>{downloadLabel}</span>
+        <DownloadIcon size={16} aria-hidden="true" /><span>{downloadLabel}</span>
       </button>
       <button className="played" disabled={pending || loading || !!active} onClick={() => void act(book, 'played')} aria-label={`${playedLabel} · ${book.Name}`} title={playedLabel}>
         <PlayedIcon size={16} aria-hidden="true" />

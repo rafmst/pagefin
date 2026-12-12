@@ -89,6 +89,27 @@ input { background: var(--paper); border: 1px solid var(--line); color: var(--in
 .statistics-formats { display: flex; flex-wrap: wrap; gap: .35rem; }
 .statistics-formats > div { border: 1px solid var(--line); display: flex; gap: .5rem; padding: .15rem .4rem; }
 .statistics-formats dd { font-family: var(--mono); margin: 0; }
+.currently-reading { background: var(--paper); border: 1px solid var(--rule); margin-bottom: .9rem; padding: .85rem 1rem; }
+.currently-reading h2 { font-size: 1.35rem; }
+.currently-reading ul { display: grid; gap: .85rem 1.4rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); list-style: none; margin: .6rem 0 0; padding: 0; }
+.currently-reading li { align-items: start; display: grid; gap: .7rem; grid-template-columns: 3.75rem minmax(0, 1fr); }
+.currently-reading .cover { box-shadow: none; }
+.current-read-book > a { color: var(--ink); font-weight: 650; overflow-wrap: anywhere; text-decoration: none; }
+.current-read-book > a:hover { text-decoration: underline; }
+.currently-reading p { color: var(--muted); }
+.current-read-progress { align-items: center; display: flex; gap: .5rem; margin-top: .35rem; max-width: 23rem; }
+.current-read-progress progress { appearance: none; background: var(--subtle); border: 0; border-radius: 0; flex: 1; height: .65rem; min-width: 0; overflow: hidden; }
+.current-read-progress progress::-webkit-progress-bar { background: var(--subtle); }
+.current-read-progress progress::-webkit-progress-value { background: var(--ink); }
+.current-read-progress progress::-moz-progress-bar { background: var(--ink); }
+.current-read-progress span { font: .75rem var(--mono); }
+.current-read-edit summary { align-items: center; cursor: pointer; display: inline-flex; gap: .3rem; list-style: none; min-height: 28px; }
+.current-read-edit summary::-webkit-details-marker { display: none; }
+.current-read-edit .progress-editor { margin-top: .3rem; }
+.progress-editor { align-items: center; display: flex; flex-wrap: wrap; gap: .4rem; }
+.progress-editor label { align-items: center; display: flex; gap: .3rem; }
+.progress-editor input { border: 1px solid var(--line); min-height: 34px; padding: .25rem; width: 5rem; }
+.detail-copy .progress-editor { margin-block: .65rem; }
 .library-toolbar { align-items: center; display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: 1rem; }
 .library-toolbar .search { flex: 1 1 12rem; min-width: 0; }
 .library-toolbar .search input { }

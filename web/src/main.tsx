@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ArrowLeft, BookCheck, BookOpen, Check, Download, LayoutGrid, List, RefreshCw, RotateCcw, Rows2, Rows3, Rows4, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, BookCheck, BookmarkMinus, BookmarkPlus, BookOpen, Check, Download, LayoutGrid, List, Pencil, RefreshCw, RotateCcw, Rows2, Rows3, Rows4, Search, SlidersHorizontal } from 'lucide-react'
 import {
-  bookDownload, coverURL, formatOf, getBookDetails, listBooks, loadServer, loadSession, message, saveSession, setPlayed, signIn,
-  type Book, type BookDetails, type Session,
+  bookDownload, coverURL, formatOf, getBookDetails, listBooks, loadServer, loadSession, message, readingPercent, saveSession, setPlayed, setReadingProgress, signIn,
+  type Book, type BookDetails, type BookUserData, type Session,
 } from './api'
 import Dropdown, { type DropdownOption } from './Dropdown'
 import OverviewText from './OverviewText'
@@ -178,7 +178,36 @@ function LibraryStatistics({ books }: { books: Book[] }) {
   </details>
 }
 
+function ProgressEditor({ book, disabled, onSave }: { book: Book; disabled: boolean; onSave: (percent: number) => Promise<boolean> }) {
+  const percent = readingPercent(book)
+  if (percent === undefined) return formatOf(book) === 'pdf' ? <p>Percentage editing requires a page count from Jellyfin.</p> : null
+  return <form className="progress-editor" onSubmit={async event => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const value = new FormData(form).get('percent')
+    if (typeof value !== 'string' || !value.trim()) return
+    const disclosure = form.closest<HTMLDetailsElement>('.current-read-edit')
+    if (await onSave(Number(value)) && disclosure?.isConnected) {
+      if (form.contains(document.activeElement)) disclosure.querySelector('summary')?.focus()
+      disclosure.open = false
+    }
+  }}>
+    <label>Progress <input key={percent} type="number" name="percent" min={0} max={100} step="any"
+      required defaultValue={Number(percent.toFixed(2))} aria-label={`Reading progress for ${book.Name} in percent`} disabled={disabled} />%</label>
+    <button disabled={disabled}>Save progress</button>
+  </form>
+}
+
 function Library({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
+  const startedBooksKey = `pagefin-started-books-v1:${JSON.stringify([session.server, session.userId])}`
+  const [startedBooks, setStartedBooks] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(startedBooksKey) ?? '[]')
+      return Array.isArray(saved) ? saved.filter(id => typeof id === 'string') : []
+    } catch {
+      return []
+    }
+  })
   const [books, setBooks] = useState<Book[]>([])
   const [reader, setReader] = useState<Book>()
   const [detailId, setDetailId] = useState(bookIdFromURL)
@@ -192,6 +221,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
+  const [progressStatus, setProgressStatus] = useState('')
   const [active, setActive] = useState<string>()
   const [lifetime] = useState(() => new AbortController())
 
@@ -215,6 +245,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
       setDetailId(bookIdFromURL())
       setReader(undefined)
       setActionError('')
+      setProgressStatus('')
     }
     window.addEventListener('hashchange', route)
     return () => window.removeEventListener('hashchange', route)
@@ -239,18 +270,59 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     catch { /* Keep the selected density for this session. */ }
   }
 
+  function updateBookUserData(book: Book, userData: BookUserData) {
+    setBooks(current => current.map(item => item.Id === book.Id ? { ...item, UserData: userData } : item))
+    setDetail(current => current?.book?.Id === book.Id
+      ? { ...current, book: { ...current.book, UserData: userData } }
+      : current)
+  }
+
+  function rememberStartedBook(id: string, started: boolean) {
+    if (startedBooks.includes(id) === started) return
+    const next = started ? [...startedBooks, id] : startedBooks.filter(saved => saved !== id)
+    setStartedBooks(next)
+    try { localStorage.setItem(startedBooksKey, JSON.stringify(next)) }
+    catch { /* Keep the marker in memory when storage is unavailable. */ }
+  }
+
+  function isCurrentlyReading(book: Book) {
+    return !book.UserData?.Played
+      && ((book.UserData?.PlaybackPositionTicks ?? 0) > 0 || startedBooks.includes(book.Id))
+  }
+
+  async function saveProgress(book: Book, percent: number, action?: 'start' | 'reset') {
+    setActionError('')
+    setProgressStatus('')
+    setActive(book.Id + 'progress')
+    try {
+      const userData = await setReadingProgress(session, book, percent, lifetime.signal)
+      if (!lifetime.signal.aborted) {
+        updateBookUserData(book, userData)
+        rememberStartedBook(book.Id, action === 'start' || (startedBooks.includes(book.Id) && percent > 0 && percent < 100))
+        const saved = readingPercent({ ...book, UserData: userData })
+        if (action === 'start') setProgressStatus(`Marked ${book.Name} as currently reading at 0%.`)
+        else if (action === 'reset') setProgressStatus(`Reset reading progress for ${book.Name}.`)
+        else if (saved !== undefined) setProgressStatus(`Saved ${book.Name} at ${Number(saved.toFixed(2))}%.`)
+        return true
+      }
+    } catch (failure) {
+      if (!lifetime.signal.aborted) setActionError(`${book.Name}: ${message(failure)}`)
+    } finally {
+      if (!lifetime.signal.aborted) setActive(undefined)
+    }
+    return false
+  }
+
   async function act(book: Book, action: 'download' | 'played') {
     setActionError('')
     setActive(book.Id + action)
     try {
       if (action === 'played') {
-        const played = await setPlayed(session, book, !book.UserData?.Played, lifetime.signal)
-        setBooks(current => current.map(item => item.Id === book.Id
-          ? { ...item, UserData: { ...item.UserData, Played: played } }
-          : item))
-        setDetail(current => current?.book?.Id === book.Id
-          ? { ...current, book: { ...current.book, UserData: { ...current.book.UserData, Played: played } } }
-          : current)
+        const userData = await setPlayed(session, book, !book.UserData?.Played, lifetime.signal)
+        if (!lifetime.signal.aborted) {
+          updateBookUserData(book, userData)
+          rememberStartedBook(book.Id, false)
+        }
       } else {
         const response = await bookDownload(session, book, lifetime.signal)
         const blob = await response.blob()
@@ -284,6 +356,9 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     const downloadLabel = active === book.Id + 'download' ? 'Downloading…' : 'Download'
     const playedLabel = active === book.Id + 'played' ? 'Updating…' : played ? 'Mark as unread' : 'Mark as read'
     const PlayedIcon = played ? RotateCcw : BookCheck
+    const currentlyReading = isCurrentlyReading(book)
+    const readingLabel = currentlyReading ? 'Stop reading/reset' : 'Mark as currently reading'
+    const ReadingIcon = currentlyReading ? BookmarkMinus : BookmarkPlus
     return <div className={expanded ? "book-actions expanded" : "book-actions"}>
       {readable && <button className="primary" onClick={() => setReader(book)} aria-label={`Read ${book.Name}`} title="Read">
         <BookOpen size={16} aria-hidden="true" /><span>Read</span>
@@ -294,6 +369,11 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
       <button className="played" disabled={pending || loading || !!active} onClick={() => void act(book, 'played')} aria-label={`${playedLabel} · ${book.Name}`} title={playedLabel}>
         <PlayedIcon size={16} aria-hidden="true" />
         <span>{playedLabel}</span>
+      </button>
+      <button disabled={pending || loading || !!active}
+        onClick={() => void saveProgress(book, 0, currentlyReading ? 'reset' : 'start')}
+        aria-label={`${readingLabel} · ${book.Name}`} title={readingLabel}>
+        <ReadingIcon size={16} aria-hidden="true" /><span>{readingLabel}</span>
       </button>
     </div>
   }
@@ -311,6 +391,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
         {!result && <p className="notice" role="status">Loading book details…</p>}
         {result?.error && <p className="notice error" role="alert">{result.error}</p>}
         {actionError && <p className="notice error" role="alert">{actionError}</p>}
+        {progressStatus && <p className="notice" role="status">{progressStatus}</p>}
         {book && <article className="book-detail">
           <div className="detail-jacket"><Cover key={book.Id} session={session} book={book} /></div>
           <div className="detail-copy">
@@ -318,6 +399,8 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
             {author && <p className="detail-author">{author}</p>}
             {book.UserData?.Played && <span className="read-label"><Check size={14} /> Read</span>}
             {bookActions(book, true, !result)}
+            {result?.book && <ProgressEditor key={book.Id} book={book} disabled={loading || !!active}
+              onSave={percent => saveProgress(book, percent)} />}
             {result?.book && <BookOverview book={result.book} />}
           </div>
         </article>}
@@ -344,6 +427,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     })
     .sort((a, b) => Number(a.UserData?.Played === true) - Number(b.UserData?.Played === true))
 
+  const currentlyReading = books.filter(isCurrentlyReading)
   const entries = visible.map(book => {
     const played = book.UserData?.Played === true
     const author = authors(book).join(', ')
@@ -390,6 +474,33 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
           </div>
         </section>
         {(books.length > 0 || (!loading && !loadError)) && <LibraryStatistics books={books} />}
+        {(books.length > 0 || (!loading && !loadError)) && <section className="currently-reading" aria-labelledby="currently-reading-title">
+          <h2 id="currently-reading-title">Currently reading ({currentlyReading.length})</h2>
+          {currentlyReading.length ? <ul>
+            {currentlyReading.map(book => {
+              const percent = readingPercent(book)
+              const author = authors(book).join(', ')
+              const href = `#book/${encodeURIComponent(book.Id)}`
+              return <li key={book.Id}>
+                <Cover session={session} book={book} />
+                <div className="current-read-book">
+                  <a href={href}>{book.Name}</a>
+                  {author && <p>{author}</p>}
+                  {percent !== undefined ? <>
+                    <div className="current-read-progress">
+                      <progress value={percent} max={100} aria-label={`Reading progress for ${book.Name}`} />
+                      <span>{Number(percent.toFixed(2))}%</span>
+                    </div>
+                    <details className="current-read-edit">
+                      <summary><Pencil size={14} aria-hidden="true" /> Edit progress</summary>
+                      <ProgressEditor book={book} disabled={loading || !!active} onSave={percent => saveProgress(book, percent)} />
+                    </details>
+                  </> : <p>{book.UserData?.PlaybackPositionTicks ? 'Reading position saved in Jellyfin' : '0% read'}</p>}
+                </div>
+              </li>
+            })}
+          </ul> : <p>Mark a book as currently reading to add it here.</p>}
+        </section>}
         <div className="library-toolbar">
           <label className="search"><Search size={17} /><input type="search" aria-label="Search books" placeholder="Search books" value={search} onChange={event => setSearch(event.target.value)} /></label>
           {books.length > 0 && <button className="filter-toggle" aria-expanded={filtersOpen} aria-controls="library-filters" onClick={() => setFiltersOpen(value => !value)}>
@@ -411,6 +522,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
         </div>
         {loadError && <p className="notice error" role="alert">{loadError}</p>}
         {actionError && <p className="notice error" role="alert">{actionError}</p>}
+        {progressStatus && <p className="notice" role="status">{progressStatus}</p>}
         {loading && <p className="notice" role="status">Loading books…</p>}
         {!loading && !loadError && !visible.length && <p className="notice">{filtering ? 'No books match your filters.' : 'Jellyfin returned no books for this account.'}</p>}
         {entries.length > 0 && (view === 'table'

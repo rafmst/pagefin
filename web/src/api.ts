@@ -1,11 +1,13 @@
 export type Session = { server: string; token: string; userId: string }
+export type BookUserData = { Played?: boolean; PlaybackPositionTicks?: number }
 
 export type Book = {
   Id: string
   Name: string
   Path?: string
   ImageTags?: { Primary?: string }
-  UserData?: { Played?: boolean }
+  RunTimeTicks?: number
+  UserData?: BookUserData
   Genres?: string[]
   People?: { Name: string; Type: string }[]
   MediaSources?: { Container?: string; Path?: string }[]
@@ -166,17 +168,60 @@ export function bookDownload(session: Session, book: Book, signal: AbortSignal) 
   return request(session.server, `/Items/${encodeURIComponent(book.Id)}/Download`, session.token, { signal })
 }
 
+// Jellyfin Web uses ten million ticks for a full EPUB and ten thousand per PDF page.
+const epubLength = 10_000_000
+const pdfPageTicks = 10_000
+
+function progressLength(book: Book) {
+  const format = formatOf(book)
+  if (format === 'epub') return epubLength
+  const ticks = book.RunTimeTicks ?? 0
+  if (format === 'pdf' && Number.isSafeInteger(ticks) && ticks >= pdfPageTicks && ticks % pdfPageTicks === 0) {
+    return ticks
+  }
+}
+
+export function readingPercent(book: Book): number | undefined {
+  const length = progressLength(book)
+  if (!length) return undefined
+  if (book.UserData?.Played) return 100
+  const ticks = book.UserData?.PlaybackPositionTicks ?? 0
+  return Math.max(0, Math.min(100, ticks / length * 100))
+}
+
+export async function setReadingProgress(session: Session, book: Book, percent: number, signal: AbortSignal) {
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+    throw new Error('Enter a percentage from 0 to 100.')
+  }
+  const length = progressLength(book) ?? 0
+  if (!length && percent !== 0) throw new Error('Jellyfin has no page count for this book.')
+
+  const completed = percent === 100
+  const ticks = percent / 100 * length
+  const position = length && formatOf(book) === 'pdf'
+    ? Math.min(Math.round(ticks / pdfPageTicks), Math.floor(length / pdfPageTicks) - 1) * pdfPageTicks
+    : Math.round(ticks)
+  const query = new URLSearchParams({ userId: session.userId })
+  const response = await request(session.server, `/UserItems/${encodeURIComponent(book.Id)}/UserData?${query}`, session.token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ PlaybackPositionTicks: completed ? 0 : position, Played: completed }),
+    signal,
+  })
+  return await response.json() as BookUserData
+}
+
 export async function setPlayed(session: Session, book: Book, played: boolean, signal: AbortSignal) {
   const item = encodeURIComponent(book.Id)
   const options = { method: played ? 'POST' : 'DELETE', signal }
   const path = `/UserPlayedItems/${item}?userId=${encodeURIComponent(session.userId)}`
   try {
     const response = await request(session.server, path, session.token, options)
-    return (await response.json() as { Played: boolean }).Played
+    return await response.json() as BookUserData
   } catch (error) {
     if (!(error instanceof Error) || !/HTTP (404|405)\.$/.test(error.message)) throw error
     const response = await request(session.server, `/Users/${encodeURIComponent(session.userId)}/PlayedItems/${item}`, session.token, options)
-    return (await response.json() as { Played: boolean }).Played
+    return await response.json() as BookUserData
   }
 }
 

@@ -362,26 +362,27 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     const readable = format === 'epub' || format === 'pdf'
     const played = book.UserData?.Played === true
     const downloadLabel = active === book.Id + 'download' ? 'Downloading…' : 'Download'
-    const playedLabel = active === book.Id + 'played' ? 'Updating…' : played ? 'Mark as unread' : 'Mark as read'
+    const playedLabel = active === book.Id + 'played' ? 'Updating…' : played ? 'Mark as unfinished' : 'Mark as finished'
     const PlayedIcon = played ? MarkUnreadIcon : MarkReadIcon
     const currentlyReading = isCurrentlyReading(book)
     const readingLabel = currentlyReading ? 'Stop reading/reset' : 'Mark as currently reading'
     const ReadingIcon = currentlyReading ? StopReadingIcon : StartReadingIcon
     return <div className={expanded ? "book-actions expanded" : "book-actions"}>
-      {readable && <button className="primary" onClick={() => setReader(book)} aria-label={`Read ${book.Name}`} title="Read">
-        <ReadIcon size={16} aria-hidden="true" /><span>Read</span>
-      </button>}
-      <button disabled={!!active} onClick={() => void act(book, 'download')} aria-label={`${downloadLabel} ${book.Name}`} title={downloadLabel}>
-        <DownloadIcon size={16} aria-hidden="true" /><span>{downloadLabel}</span>
-      </button>
-      <button className="played" disabled={pending || loading || !!active} onClick={() => void act(book, 'played')} aria-label={`${playedLabel} · ${book.Name}`} title={playedLabel}>
-        <PlayedIcon size={16} aria-hidden="true" />
-        <span>{playedLabel}</span>
-      </button>
       <button disabled={pending || loading || !!active}
         onClick={() => void saveProgress(book, 0, currentlyReading ? 'reset' : 'start')}
-        aria-label={`${readingLabel} · ${book.Name}`} title={readingLabel}>
+        aria-label={`${readingLabel} · ${book.Name}`} data-tooltip={readingLabel}>
         <ReadingIcon size={16} aria-hidden="true" /><span>{readingLabel}</span>
+      </button>
+      <button className="played" disabled={pending || loading || !!active} onClick={() => void act(book, 'played')}
+        aria-label={`${playedLabel} · ${book.Name}`} data-tooltip={playedLabel}>
+        <PlayedIcon size={16} aria-hidden="true" /><span>{playedLabel}</span>
+      </button>
+      {readable && <button className="primary" onClick={() => setReader(book)} aria-label={`Read ${book.Name}`} data-tooltip="Read">
+        <ReadIcon size={16} aria-hidden="true" /><span>Read</span>
+      </button>}
+      <button disabled={!!active} onClick={() => void act(book, 'download')}
+        aria-label={`${downloadLabel} ${book.Name}`} data-tooltip={downloadLabel}>
+        <DownloadIcon size={16} aria-hidden="true" /><span>{downloadLabel}</span>
       </button>
     </div>
   }

@@ -6,6 +6,10 @@
 [build.environment]
   NODE_VERSION = "22"
 
+[context.production]
+  # Build on every production branch push, including changes outside web/.
+  ignore = "exit 1"
+
 [[headers]]
   for = "/sw.js"
   [headers.values]

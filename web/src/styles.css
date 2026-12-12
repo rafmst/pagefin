@@ -73,6 +73,22 @@ input { background: var(--paper); border: 1px solid var(--line); color: var(--in
 .view-switch { background: var(--paper); border: 1px solid var(--rule); display: flex; }
 .view-switch button { background: transparent; border-color: transparent; color: var(--muted); min-height: 32px; padding: .25rem .55rem; }
 .view-switch button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.library-statistics { background: var(--paper); border: 1px solid var(--line); margin-bottom: .9rem; }
+.library-statistics summary { cursor: pointer; font-weight: 600; padding: .55rem .75rem; }
+.statistics-content { border-top: 1px solid var(--line); display: grid; gap: .85rem; padding: .75rem; }
+.statistics-content dl { margin: 0; }
+.statistics-totals { display: grid; gap: .45rem; grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr)); }
+.statistics-totals > div { background: var(--subtle); padding: .4rem .55rem; }
+.statistics-totals dt { color: var(--muted); }
+.statistics-totals dd { font: 600 1.12rem var(--mono); margin: .1rem 0 0; }
+.statistics-progress { display: grid; gap: .2rem; }
+.statistics-progress meter { width: 100%; }
+.statistics-progress meter::-webkit-meter-optimum-value { background: var(--accent); }
+.statistics-progress meter::-moz-meter-bar { background: var(--accent); }
+.statistics-content h2 { font-family: inherit; font-size: .875rem; font-weight: 600; margin-bottom: .35rem; }
+.statistics-formats { display: flex; flex-wrap: wrap; gap: .35rem; }
+.statistics-formats > div { border: 1px solid var(--line); display: flex; gap: .5rem; padding: .15rem .4rem; }
+.statistics-formats dd { font-family: var(--mono); margin: 0; }
 .library-toolbar { align-items: center; display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: 1rem; }
 .library-toolbar .search { flex: 1 1 12rem; min-width: 0; }
 .library-toolbar .search input { }

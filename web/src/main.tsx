@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ArrowLeft, BookCheck, BookOpen, Check, Download, LayoutGrid, List, RefreshCw, RotateCcw, Rows2, Rows3, Rows4, Search, SlidersHorizontal } from 'lucide-react'
 import {
   bookDownload, coverURL, formatOf, getBookDetails, listBooks, loadServer, loadSession, message, saveSession, setPlayed, signIn,
@@ -132,6 +132,50 @@ function loadTableDensity(): TableDensity {
     // The default still works when browser storage is unavailable.
   }
   return 'normal'
+}
+
+function LibraryStatistics({ books }: { books: Book[] }) {
+  const { read, authorCount, genreCount, formats } = useMemo(() => {
+    let read = 0
+    const authorNames = new Set<string>()
+    const genres = new Set<string>()
+    const formats = new Map<string, number>()
+    for (const book of books) {
+      if (book.UserData?.Played === true) read++
+      for (const author of authors(book).filter(Boolean)) authorNames.add(author)
+      for (const genre of (book.Genres ?? []).filter(Boolean)) genres.add(genre)
+      const format = formatOf(book).toUpperCase() || 'Unknown'
+      formats.set(format, (formats.get(format) ?? 0) + 1)
+    }
+    return { read, authorCount: authorNames.size, genreCount: genres.size, formats }
+  }, [books])
+  const total = books.length
+  const percent = total ? Math.round(read / total * 100) : 0
+
+  return <details className="library-statistics">
+    <summary>Library statistics</summary>
+    <div className="statistics-content">
+      <dl className="statistics-totals">
+        <div><dt>Books</dt><dd>{total.toLocaleString()}</dd></div>
+        <div><dt>Read</dt><dd>{read.toLocaleString()}</dd></div>
+        <div><dt>Unread</dt><dd>{(total - read).toLocaleString()}</dd></div>
+        <div><dt>Authors</dt><dd>{authorCount.toLocaleString()}</dd></div>
+        <div><dt>Genres</dt><dd>{genreCount.toLocaleString()}</dd></div>
+      </dl>
+      {total > 0 && <div className="statistics-progress">
+        <label htmlFor="library-read-progress">{percent}% of books read</label>
+        <meter id="library-read-progress" min={0} max={total} value={read} />
+      </div>}
+      {formats.size > 0 && <div>
+        <h2>File formats</h2>
+        <dl className="statistics-formats">
+          {[...formats].sort(([a, aCount], [b, bCount]) => bCount - aCount || a.localeCompare(b)).map(([format, count]) =>
+            <div key={format}><dt>{format}</dt><dd>{count.toLocaleString()}</dd></div>
+          )}
+        </dl>
+      </div>}
+    </div>
+  </details>
 }
 
 function Library({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
@@ -345,6 +389,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
             <button aria-label="Refresh library" title="Refresh library" disabled={loading || !!active} onClick={() => setRevision(value => value + 1)}><RefreshCw size={16} /></button>
           </div>
         </section>
+        {(books.length > 0 || (!loading && !loadError)) && <LibraryStatistics books={books} />}
         <div className="library-toolbar">
           <label className="search"><Search size={17} /><input type="search" aria-label="Search books" placeholder="Search books" value={search} onChange={event => setSearch(event.target.value)} /></label>
           {books.length > 0 && <button className="filter-toggle" aria-expanded={filtersOpen} aria-controls="library-filters" onClick={() => setFiltersOpen(value => !value)}>

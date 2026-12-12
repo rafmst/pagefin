@@ -78,6 +78,23 @@ function bookIdFromURL() {
   return match?.[1]
 }
 
+function authorFromURL() {
+  const match = /^#author\/(.+)$/.exec(location.hash)
+  if (!match) return undefined
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return undefined
+  }
+}
+
+function AuthorLinks({ names }: { names: string[] }) {
+  return names.map((name, index) => <span key={name}>
+    {index > 0 && ', '}
+    <a className="author-link" href={`#author/${encodeURIComponent(name)}`}>{name}</a>
+  </span>)
+}
+
 function BookOverview({ book }: { book: BookDetails }) {
   const publication = book.PremiereDate ? new Date(book.PremiereDate) : null
   const published = publication && Number.isFinite(publication.getTime())
@@ -219,9 +236,14 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
   const [books, setBooks] = useState<Book[]>([])
   const [reader, setReader] = useState<Book>()
   const [detailId, setDetailId] = useState(bookIdFromURL)
+  const [authorPage, setAuthorPage] = useState(authorFromURL)
   const [detail, setDetail] = useState<{ id: string; book?: BookDetails; error?: string }>()
-  const [search, setSearch] = useState('')
-  const [filters, setFilters] = useState(defaultFilters)
+  const [librarySearch, setLibrarySearch] = useState('')
+  const [libraryFilters, setLibraryFilters] = useState(defaultFilters)
+  const [authorSearch, setAuthorSearch] = useState('')
+  const [authorFilters, setAuthorFilters] = useState(defaultFilters)
+  const [search, setSearch] = authorPage ? [authorSearch, setAuthorSearch] : [librarySearch, setLibrarySearch]
+  const [filters, setFilters] = authorPage ? [authorFilters, setAuthorFilters] : [libraryFilters, setLibraryFilters]
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [view, setView] = useState<'table' | 'grid'>('table')
   const [density, setDensity] = useState(loadTableDensity)
@@ -250,7 +272,14 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
 
   useEffect(() => {
     function route() {
+      const nextAuthor = authorFromURL()
       setDetailId(bookIdFromURL())
+      setAuthorPage(nextAuthor)
+      if (nextAuthor) {
+        setAuthorSearch('')
+        setAuthorFilters(defaultFilters)
+        window.scrollTo(0, 0)
+      }
       setReader(undefined)
       setActionError('')
       setProgressStatus('')
@@ -391,7 +420,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     const result = detail?.id === detailId ? detail : undefined
     const listed = books.find(book => book.Id === detailId)
     const book = result?.book ? { ...listed, ...result.book, Path: result.book.Path || listed?.Path } : listed
-    const author = book ? authors(book).join(', ') : ''
+    const names = book ? authors(book) : []
 
     return <div className="shell">
       <header className="topbar"><Brand /></header>
@@ -405,7 +434,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
           <div className="detail-jacket"><Cover key={book.Id} session={session} book={book} /></div>
           <div className="detail-copy">
             <h1>{book.Name}</h1>
-            {author && <p className="detail-author">{author}</p>}
+            {names.length > 0 && <p className="detail-author"><AuthorLinks names={names} /></p>}
             {book.UserData?.Played && <span className="read-label"><Check size={14} /> Read</span>}
             {bookActions(book, true, !result)}
             {result?.book && <ProgressEditor key={book.Id} book={book} disabled={loading || !!active}
@@ -417,21 +446,22 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
     </div>
   }
 
+  const authorBooks = authorPage ? books.filter(book => authors(book).includes(authorPage)) : books
   const filter = search.trim().toLocaleLowerCase()
-  const filtering = Boolean(filter || Object.values(filters).some(Boolean))
+  const filtering = Boolean(filter || filters.status || filters.genre || (!authorPage && filters.author))
   const filterOptions = [
     { key: 'author', label: 'Author', options: books.flatMap(authors) },
-    { key: 'genre', label: 'Genre', options: books.flatMap(book => book.Genres ?? []) },
+    { key: 'genre', label: 'Genre', options: authorBooks.flatMap(book => book.Genres ?? []) },
   ] as const
   function updateFilter(key: keyof BookFilters, value: string) {
     setFilters(current => ({ ...current, [key]: value }))
   }
-  const visible = books
+  const visible = authorBooks
     .filter(book => {
       const played = book.UserData?.Played === true
       return [book.Name, ...authors(book)].some(value => value.toLocaleLowerCase().includes(filter))
         && (!filters.status || played === (filters.status === 'read'))
-        && (!filters.author || authors(book).includes(filters.author))
+        && (authorPage || !filters.author || authors(book).includes(filters.author))
         && (!filters.genre || book.Genres?.includes(filters.genre))
     })
     .sort((a, b) => Number(a.UserData?.Played === true) - Number(b.UserData?.Played === true))
@@ -439,22 +469,24 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
   const currentlyReading = books.filter(isCurrentlyReading)
   const entries = visible.map(book => {
     const played = book.UserData?.Played === true
-    const author = authors(book).join(', ')
-    const cover = <Cover session={session} book={book} />
+    const names = authors(book)
+    const href = `#book/${encodeURIComponent(book.Id)}`
+    const cover = <a className="book-link book-cover-link" href={href} aria-label={`View ${book.Name}`} tabIndex={-1}>
+      <Cover session={session} book={book} />
+    </a>
     const readBadge = played && <span className="read-badge"><Check size={13} aria-hidden="true" /> Read</span>
     const info = <div className="book-info">
-      <h2>{book.Name}</h2>
-      {author && <p>{author}</p>}
+      <h2><a className="book-link" href={href}>{book.Name}</a></h2>
+      {names.length > 0 && <p><AuthorLinks names={names} /></p>}
       {view === 'grid' && readBadge}
     </div>
-    const href = `#book/${encodeURIComponent(book.Id)}`
     return view === 'table'
       ? <tr role="row" key={book.Id}>
-          <td role="cell"><a className="table-book book-link" href={href}>{cover}{info}</a></td>
+          <td role="cell"><div className="table-book">{cover}{info}</div></td>
           <td role="cell" className="table-status">{readBadge}</td>
           <td role="cell" className="table-actions">{bookActions(book)}</td>
         </tr>
-      : <li className="book" key={book.Id}><a className="book-link" href={href}>{cover}{info}</a>{bookActions(book)}</li>
+      : <li className="book" key={book.Id}>{cover}{info}{bookActions(book)}</li>
   })
 
   return (
@@ -467,18 +499,23 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
         </nav>
       </header>
       <main className="library" id="library">
-        {(books.length > 0 || (!loading && !loadError)) && <section className="currently-reading" aria-labelledby="currently-reading-title">
+        {authorPage && <div className="author-heading">
+          <a className="library-back" href="#library"><ArrowLeft size={15} /> Library</a>
+          <h1>{authorPage}</h1>
+          {!loading && !loadError && <p>{authorBooks.length} {authorBooks.length === 1 ? 'book' : 'books'}</p>}
+        </div>}
+        {!authorPage && (books.length > 0 || (!loading && !loadError)) && <section className="currently-reading" aria-labelledby="currently-reading-title">
           <h2 id="currently-reading-title">Currently reading ({currentlyReading.length})</h2>
           {currentlyReading.length ? <ul>
             {currentlyReading.map(book => {
               const percent = readingPercent(book)
-              const author = authors(book).join(', ')
+              const names = authors(book)
               const href = `#book/${encodeURIComponent(book.Id)}`
               return <li key={book.Id}>
                 <Cover session={session} book={book} />
                 <div className="current-read-book">
                   <a href={href}>{book.Name}</a>
-                  {author && <p>{author}</p>}
+                  {names.length > 0 && <p><AuthorLinks names={names} /></p>}
                   {percent !== undefined ? <>
                     <div className="current-read-progress">
                       <progress value={percent} max={100} aria-label={`Reading progress for ${book.Name}`} />
@@ -501,7 +538,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
           </button>}
           {books.length > 0 && <div id="library-filters" className={filtersOpen ? 'library-filters open' : 'library-filters'} aria-label="Book filters" role="group">
             <Dropdown label="Read status" value={filters.status} options={statusOptions} onChange={value => updateFilter('status', value)} />
-            {filterOptions.map(({ key, label, options }) => {
+            {filterOptions.filter(({ key }) => !authorPage || key !== 'author').map(({ key, label, options }) => {
               const values = [...new Set(options.filter(Boolean))].sort((a, b) => a.localeCompare(b))
               return <Dropdown key={key} label={label} value={filters[key]} disabled={!values.length}
                 options={[
@@ -532,7 +569,8 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
         {actionError && <p className="notice error" role="alert">{actionError}</p>}
         {progressStatus && <p className="notice" role="status">{progressStatus}</p>}
         {loading && <p className="notice" role="status">Loading books…</p>}
-        {!loading && !loadError && !visible.length && <p className="notice">{filtering ? 'No books match your filters.' : 'Jellyfin returned no books for this account.'}</p>}
+        {!loading && !loadError && !visible.length && <p className="notice">{filtering ? 'No books match your filters.'
+          : authorPage ? 'No books by this author in your library.' : 'Jellyfin returned no books for this account.'}</p>}
         {entries.length > 0 && (view === 'table'
           ? <table className="book-table" data-density={density} role="table" aria-label="Books">
               <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Book</th><th role="columnheader" className="table-status" scope="col">Status</th><th role="columnheader" className="table-actions" scope="col">Actions</th></tr></thead>
@@ -545,7 +583,7 @@ function Library({ session, onSignOut }: { session: Session; onSignOut: () => vo
 }
 
 function authors(book: Book) {
-  return book.People?.filter(person => ['Author', 'Writer'].includes(person.Type)).map(person => person.Name) ?? []
+  return [...new Set(book.People?.filter(person => person.Name && ['Author', 'Writer'].includes(person.Type)).map(person => person.Name))]
 }
 
 function App() {

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, BookCheck, BookOpen, Check, Download, LayoutGrid, List, RefreshCw, RotateCcw, Rows2, Rows3, Rows4, Search, SlidersHorizontal } from 'lucide-react'
 import {
-  bookDownload, coverURL, formatOf, getBookDetails, listBooks, loadSession, message, saveSession, setPlayed, signIn,
+  bookDownload, coverURL, formatOf, getBookDetails, listBooks, loadServer, loadSession, message, saveSession, setPlayed, signIn,
   type Book, type BookDetails, type Session,
 } from './api'
 import Dropdown, { type DropdownOption } from './Dropdown'
@@ -20,6 +20,7 @@ function Brand() {
 }
 
 function SignIn({ onConnect }: { onConnect: (session: Session) => void }) {
+  const [server] = useState(loadServer)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -46,7 +47,7 @@ function SignIn({ onConnect }: { onConnect: (session: Session) => void }) {
           <h1>Connect to Jellyfin</h1>
           <p>Sign in to browse and read the books on your server.</p>
           <form onSubmit={submit}>
-            <label>Server URL<input name="server" type="url" placeholder="https://jellyfin.example.com" required /></label>
+            <label>Server URL<input name="server" type="url" defaultValue={server} placeholder="https://jellyfin.example.com" required /></label>
             <label>Username<input name="username" autoComplete="username" required /></label>
             <label>Password<input name="password" type="password" autoComplete="current-password" /></label>
             {error && <p className="notice error" role="alert">{error}</p>}
@@ -133,7 +134,7 @@ function loadTableDensity(): TableDensity {
   return 'normal'
 }
 
-function Library({ session }: { session: Session }) {
+function Library({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
   const [books, setBooks] = useState<Book[]>([])
   const [reader, setReader] = useState<Book>()
   const [detailId, setDetailId] = useState(bookIdFromURL)
@@ -321,7 +322,7 @@ function Library({ session }: { session: Session }) {
 
   return (
     <div className="shell">
-      <header className="topbar"><Brand /></header>
+      <header className="topbar"><Brand /><button onClick={onSignOut}>Sign out</button></header>
       <main className="library" id="library">
         <section className="library-heading">
           <div>
@@ -384,11 +385,13 @@ function authors(book: Book) {
 
 function App() {
   const [session, setSession] = useState(loadSession)
-  function connect(value: Session) {
+  function changeSession(value: Session | null) {
     saveSession(value)
     setSession(value)
   }
-  return session ? <Library session={session} /> : <SignIn onConnect={connect} />
+  return session
+    ? <Library session={session} onSignOut={() => changeSession(null)} />
+    : <SignIn onConnect={changeSession} />
 }
 
 import { createRoot } from 'react-dom/client'

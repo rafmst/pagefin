@@ -57,4 +57,4 @@ Import the repository in Netlify for automatic builds. The root `netlify.toml` s
 - If a reverse proxy restricts cross-origin requests, allow the Pagefin origin and the `Authorization` and `Content-Type` request headers. You can also serve Pagefin on the same origin as Jellyfin if their routes are configured separately.
 - Enable the Jellyfin account’s media download permission for downloads and in-app reading.
 
-Pagefin keeps the access token in browser session storage. The password is sent to Jellyfin during sign-in and is never stored by Pagefin.
+Pagefin keeps the Jellyfin server address and access token in browser local storage so you can return without signing in again. Signing out clears the saved session and keeps the server address prefilled. Pagefin sends the password to Jellyfin during sign-in and never stores it.

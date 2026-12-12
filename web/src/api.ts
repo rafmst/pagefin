@@ -26,11 +26,23 @@ export type BookDetails = Book & {
 }
 
 const sessionKey = 'pagefin-session-v1'
+const serverKey = 'pagefin-server-v1'
+
+export function loadServer(): string {
+  try {
+    return localStorage.getItem(serverKey) ?? ''
+  } catch {
+    return ''
+  }
+}
 
 export function loadSession(): Session | null {
   try {
-    const value = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null')
-    return value?.server && value.token && value.userId ? value : null
+    const stored = localStorage.getItem(sessionKey)
+    const value = JSON.parse(stored ?? sessionStorage.getItem(sessionKey) ?? 'null')
+    if (!value?.server || !value.token || !value.userId) return null
+    if (stored === null) saveSession(value)
+    return value
   } catch {
     return null
   }
@@ -38,8 +50,13 @@ export function loadSession(): Session | null {
 
 export function saveSession(session: Session | null) {
   try {
-    if (session) sessionStorage.setItem(sessionKey, JSON.stringify(session))
-    else sessionStorage.removeItem(sessionKey)
+    if (session) {
+      localStorage.setItem(serverKey, session.server)
+      localStorage.setItem(sessionKey, JSON.stringify(session))
+    } else {
+      localStorage.removeItem(sessionKey)
+    }
+    sessionStorage.removeItem(sessionKey)
   } catch {
     // The current tab can still use the session in memory.
   }
